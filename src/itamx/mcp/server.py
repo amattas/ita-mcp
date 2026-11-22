@@ -9,6 +9,12 @@ from typing import Annotated, Any
 from fastmcp import FastMCP
 from pydantic import Field
 
+from itamx.core import (
+    CURRENCY_DESCRIPTION,
+    DATE_SORT_DESCRIPTION,
+    SALES_CITY_DESCRIPTION,
+    SORT_DESCRIPTION,
+)
 from itamx.mcp.service import (
     AirlineLookupParams,
     DateSearchParams,
@@ -57,12 +63,9 @@ def search_flights(
     ] = None,
     flex_days: Annotated[int, Field(description="Date flexibility on each side", ge=0, le=7)] = 0,
     adults: Annotated[int, Field(description="Adult passengers", ge=1, le=9)] = 1,
-    currency: Annotated[str | None, Field(description="ISO 4217 currency code")] = None,
-    sales_city: Annotated[str | None, Field(description="IATA city code for point of sale")] = None,
-    sort: Annotated[
-        str,
-        Field(description="default, price, duration, departureTime, or arrivalTime"),
-    ] = "price",
+    currency: Annotated[str | None, Field(description=CURRENCY_DESCRIPTION)] = None,
+    sales_city: Annotated[str | None, Field(description=SALES_CITY_DESCRIPTION)] = None,
+    sort: Annotated[str, Field(description=SORT_DESCRIPTION)] = "price",
     limit: Annotated[int, Field(description="Maximum serialized solutions", ge=1, le=100)] = 10,
 ) -> dict[str, Any]:
     """Search ITA Matrix for one-way or round-trip flights."""
@@ -125,12 +128,9 @@ def show_flight_details(
         Field(description="Return departure window, e.g. '18-24'"),
     ] = None,
     adults: Annotated[int, Field(description="Adult passengers", ge=1, le=9)] = 1,
-    currency: Annotated[str | None, Field(description="ISO 4217 currency code")] = None,
-    sales_city: Annotated[str | None, Field(description="IATA city code for point of sale")] = None,
-    sort: Annotated[
-        str,
-        Field(description="default, price, duration, departureTime, or arrivalTime"),
-    ] = "price",
+    currency: Annotated[str | None, Field(description=CURRENCY_DESCRIPTION)] = None,
+    sales_city: Annotated[str | None, Field(description=SALES_CITY_DESCRIPTION)] = None,
+    sort: Annotated[str, Field(description=SORT_DESCRIPTION)] = "price",
 ) -> dict[str, Any]:
     """Search and expand one Matrix solution with segment, aircraft, and RBD details."""
     return _execute_flight_detail(
@@ -175,15 +175,17 @@ def search_dates(
     via: Annotated[str | None, Field(description="Transit airport")] = None,
     outbound_time: Annotated[str | None, Field(description="Outbound departure window")] = None,
     adults: Annotated[int, Field(description="Adult passengers", ge=1, le=9)] = 1,
-    currency: Annotated[str | None, Field(description="ISO 4217 currency code")] = None,
-    sales_city: Annotated[str | None, Field(description="IATA city code for point of sale")] = None,
-    sort: Annotated[
-        str,
-        Field(description="default, price, duration, departureTime, or arrivalTime"),
-    ] = "price",
+    currency: Annotated[str | None, Field(description=CURRENCY_DESCRIPTION)] = None,
+    sales_city: Annotated[str | None, Field(description=SALES_CITY_DESCRIPTION)] = None,
+    sort: Annotated[str, Field(description=DATE_SORT_DESCRIPTION)] = "price",
     limit: Annotated[int, Field(description="Maximum date results", ge=1, le=100)] = 20,
 ) -> dict[str, Any]:
-    """Scan a departure-date range and return the cheapest date results."""
+    """Scan a departure-date range and return the cheapest date results.
+
+    Dates are searched concurrently under an overall deadline of about 60 seconds.
+    If `complete` is false, re-query the dates listed in `pending_dates`;
+    `failed_dates` lists dates whose search failed, with the error.
+    """
     return _execute_date_search(
         DateSearchParams(
             source=source,

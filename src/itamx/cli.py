@@ -21,6 +21,7 @@ from itamx import airlines as airline_db
 from itamx import fleet_hints
 from itamx.client import MatrixClient, Slice
 from itamx.client import _normalize_cabin as _client_normalize_cabin
+from itamx.core import sorted_solutions
 from itamx.elal import (
     ElAlAwardAuthError,
     ElAlAwardClient,
@@ -426,7 +427,7 @@ def search(
     ] = None,
     sort: Annotated[
         SortOrder,
-        typer.Option("--sort", help="Sort order to request from Matrix"),
+        typer.Option("--sort", help="Result order (default and price are cheapest first)"),
     ] = SortOrder.default,
     max_duration: Annotated[
         int | None,
@@ -572,14 +573,10 @@ def search(
         if aircraft:
             effective_detail = max(effective_detail, 30)
         if effective_detail > 0:
-            sols_for_detail = sorted(
-                raw.get("solutionList", {}).get("solutions", []),
-                key=lambda s: price_float(s.get("displayTotal")) or float("inf"),
-            )[:effective_detail]
-            for sol in sols_for_detail:
-                sid = sol.get("id")
-                if not sid:
-                    continue
+            # Detail the rows that will be shown, in the requested order.
+            _, sols_for_detail = sorted_solutions(raw, sort=sort.value)
+            for sol in sols_for_detail[:effective_detail]:
+                sid = sol.id
                 try:
                     d = client.detail(
                         raw,
@@ -596,11 +593,7 @@ def search(
         print(json_module.dumps(raw, indent=2))
         return
 
-    parsed = SearchResponse.model_validate(raw)
-    solutions = sorted(
-        parsed.solutionList.solutions,
-        key=lambda s: price_float(s.displayTotal) or float("inf"),
-    )
+    parsed, solutions = sorted_solutions(raw, sort=sort.value)
 
     if max_duration is not None:
         max_min = max_duration * 60

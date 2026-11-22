@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from itamx import airlines as airline_db
-from itamx.client import MatrixClient, PaxCount, Slice
+from itamx.client import DEFAULT_PAGE_SIZE, MatrixClient, PaxCount, Slice
 from itamx.models import SearchResponse, Solution
 from itamx.render import price_float
 from itamx.request_options import SearchOptions
@@ -20,6 +22,37 @@ ClientFactory = Callable[[], MatrixClient]
 
 VALID_CABINS = {"COACH", "PREMIUM_COACH", "BUSINESS", "FIRST"}
 VALID_SORTS = {"default", "price", "duration", "departureTime", "arrivalTime"}
+# Orderings Matrix cannot produce; they are applied client-side over a wider page.
+CLIENT_SIDE_SORTS = {"departureTime", "arrivalTime"}
+# Date search keeps one itinerary per date, so it supports only orderings Matrix
+# can apply to that single result.
+DATE_SEARCH_SORTS = {"default", "price", "duration"}
+# Overall bound for a date sweep; one Matrix search takes 16-40s or more.
+DATE_SEARCH_DEADLINE_SECONDS = 60.0
+# Measured live: 8 concurrent single-date searches finished 8 dates in 50s wall
+# (18-50s each), where 3 workers finished 5 of 6 dates in 60s. 8 is also the
+# upper bound of the CLI's `flex --parallel` option.
+DATE_SEARCH_MAX_WORKERS = 8
+
+# Parameter descriptions shared by the MCP tool signatures.
+SORT_DESCRIPTION = (
+    "price or default: cheapest first (Matrix's own order); duration: shortest first; "
+    "departureTime or arrivalTime: earliest first, sorted locally over the cheapest "
+    f"solutions Matrix returns (at least {DEFAULT_PAGE_SIZE})"
+)
+DATE_SORT_DESCRIPTION = (
+    "Which itinerary to keep per date: price or default keeps the cheapest, duration the "
+    "shortest. Dates are always returned cheapest first. departureTime and arrivalTime "
+    "are not supported here"
+)
+SALES_CITY_DESCRIPTION = (
+    "IATA city code for the point of sale. Matrix defaults the point of sale to the trip "
+    "origin, so a foreign origin is priced in that market and currency (e.g. KEF in ISK). "
+    "Pass the traveller's home city to get home-market pricing"
+)
+CURRENCY_DESCRIPTION = (
+    "ISO 4217 currency code; overrides the currency Matrix picks from the point of sale"
+)
 
 
 class FlightSearchParams(BaseModel):
@@ -46,9 +79,9 @@ class FlightSearchParams(BaseModel):
     children: int = Field(0, ge=0, le=9)
     infants_seat: int = Field(0, ge=0, le=9)
     infants_lap: int = Field(0, ge=0, le=9)
-    currency: str | None = Field(None, description="ISO 4217 currency code")
-    sales_city: str | None = Field(None, description="IATA city code for point of sale")
-    sort: str = Field("price", description="default, price, duration, departureTime, or arrivalTime")
+    currency: str | None = Field(None, description=CURRENCY_DESCRIPTION)
+    sales_city: str | None = Field(None, description=SALES_CITY_DESCRIPTION)
+    sort: str = Field("price", description=SORT_DESCRIPTION)
     limit: int = Field(10, ge=1, le=100, description="Maximum serialized solutions")
 
 
@@ -78,9 +111,9 @@ class DateSearchParams(BaseModel):
     via: str | None = None
     outbound_time: str | None = None
     adults: int = Field(1, ge=1, le=9)
-    currency: str | None = None
-    sales_city: str | None = None
-    sort: str = Field("price", description="default, price, duration, departureTime, or arrivalTime")
+    currency: str | None = Field(None, description=CURRENCY_DESCRIPTION)
+    sales_city: str | None = Field(None, description=SALES_CITY_DESCRIPTION)
+    sort: str = Field("price", description=DATE_SORT_DESCRIPTION)
     limit: int = Field(20, ge=1, le=100, description="Maximum date results")
 
 
@@ -108,6 +141,16 @@ def validate_cabin(cabin: str) -> str:
 def validate_sort(sort: str) -> str:
     if sort not in VALID_SORTS:
         raise ValueError(f"sort must be one of {', '.join(sorted(VALID_SORTS))}")
+    return sort
+
+
+def validate_date_sort(sort: str) -> str:
+    if sort not in DATE_SEARCH_SORTS:
+        raise ValueError(
+            f"search_dates sort must be one of {', '.join(sorted(DATE_SEARCH_SORTS))} "
+            f"(got {sort!r}); it keeps one itinerary per date, so time orderings "
+            "are not supported"
+        )
     return sort
 
 
@@ -215,10 +258,15 @@ def _flight_request_parts(
         infants_seat=params.infants_seat,
         infants_lap=params.infants_lap,
     )
+    page_size = page_size or max(params.limit, 1)
+    if sort in CLIENT_SIDE_SORTS:
+        # Matrix returns these cheapest-first; widen the page so the local time
+        # sort chooses from more than the cheapest `limit` solutions.
+        page_size = max(page_size, DEFAULT_PAGE_SIZE)
     options = SearchOptions(
         cabin=cabin,
         max_stops=params.max_stops,
-        page_size=page_size or max(params.limit, 1),
+        page_size=page_size,
         sorts=sort,
         currency=params.currency,
         sales_city=params.sales_city,
@@ -361,18 +409,76 @@ def execute_flight_detail(
         }
 
 
+# Returned by a worker that started after the deadline and made no request.
+_DEADLINE_SKIPPED = object()
+
+
+def _best_for_date(
+    client_factory: ClientFactory,
+    params: DateSearchParams,
+    depart: dt.date,
+    routing: str | None,
+    outbound_time_ranges: list[tuple[str, str]],
+    pax: PaxCount,
+    options: SearchOptions,
+    deadline: float,
+) -> dict[str, Any] | object | None:
+    """Search one departure date on its own client.
+
+    Returns None when Matrix has no fare, and `_DEADLINE_SKIPPED` when the
+    deadline passed before the request could start.
+    """
+    if time.monotonic() >= deadline:
+        return _DEADLINE_SKIPPED
+    return_date = depart + dt.timedelta(days=params.duration_days) if params.duration_days else None
+    slices = build_trip_slices(
+        origin=params.source.upper(),
+        destination=params.destination.upper(),
+        depart=depart.isoformat(),
+        ret=return_date.isoformat() if return_date else None,
+        outbound_routing=routing,
+        return_routing=routing,
+        outbound_time_ranges=outbound_time_ranges,
+    )
+    # Each worker owns its client, so a straggler that outlives the sweep never
+    # touches a client someone else has closed.
+    with client_factory() as client:
+        raw = _search_with_client(client, slices, pax, options)
+    _, solutions = sorted_solutions(raw, sort=params.sort)
+    if not solutions:
+        return None
+    best = serialize_solution(solutions[0])
+    return {
+        "depart_date": depart.isoformat(),
+        "return_date": return_date.isoformat() if return_date else None,
+        "price": best["price"],
+        "price_value": best["price_value"],
+        "solution": best,
+    }
+
+
 def execute_date_search(
     params: DateSearchParams,
     *,
     client_factory: ClientFactory = MatrixClient,
+    deadline_seconds: float = DATE_SEARCH_DEADLINE_SECONDS,
 ) -> dict[str, Any]:
+    """Sweep departure dates concurrently and return the cheapest dates first.
+
+    The sweep returns once every date has finished or `deadline_seconds` has
+    passed, whichever is first. Dates still in flight at the deadline are listed
+    in `pending_dates` (with `complete: false`) so the caller can re-query them;
+    their worker threads finish on their own within the client's per-request
+    timeout, and queued dates that never started are cancelled.
+    """
+    trip_type = "ROUND_TRIP" if params.duration_days else "ONE_WAY"
     try:
         start = parse_date(params.start_date)
         end = parse_date(params.end_date)
         if end < start:
             raise ValueError("end_date must be on or after start_date")
         cabin = validate_cabin(params.cabin)
-        sort = validate_sort(params.sort)
+        sort = validate_date_sort(params.sort)
         weekdays = None
         if params.departure_weekdays:
             weekdays = parse_weekdays(",".join(params.departure_weekdays))
@@ -387,6 +493,8 @@ def execute_date_search(
             raise ValueError("No candidate dates match the requested range and weekdays")
 
         routing = build_routing(params.airlines, params.via)
+        # Validate once, before any worker or client exists.
+        outbound_time_ranges = parse_time_ranges(params.outbound_time)
         pax = build_pax_count(adults=params.adults)
         options = SearchOptions(
             cabin=cabin,
@@ -396,53 +504,84 @@ def execute_date_search(
             currency=params.currency,
             sales_city=params.sales_city,
         )
-        results = []
-        with client_factory() as client:
-            for depart in dates:
-                return_date = (
-                    depart + dt.timedelta(days=params.duration_days)
-                    if params.duration_days
-                    else None
-                )
-                slices = build_trip_slices(
-                    origin=params.source.upper(),
-                    destination=params.destination.upper(),
-                    depart=depart.isoformat(),
-                    ret=return_date.isoformat() if return_date else None,
-                    outbound_routing=routing,
-                    return_routing=routing,
-                    outbound_time_ranges=parse_time_ranges(params.outbound_time),
-                )
-                raw = _search_with_client(client, slices, pax, options)
-                _, solutions = sorted_solutions(raw, sort="price")
-                if not solutions:
-                    continue
-                best = serialize_solution(solutions[0])
-                results.append(
-                    {
-                        "depart_date": depart.isoformat(),
-                        "return_date": return_date.isoformat() if return_date else None,
-                        "price": best["price"],
-                        "price_value": best["price_value"],
-                        "solution": best,
-                    }
-                )
-                results.sort(key=lambda item: item["price_value"] or float("inf"))
-                if len(results) >= params.limit:
-                    results = results[: params.limit]
 
+        deadline = time.monotonic() + deadline_seconds
+        executor = ThreadPoolExecutor(
+            max_workers=min(DATE_SEARCH_MAX_WORKERS, len(dates)),
+            thread_name_prefix="itamx-dates",
+        )
+        try:
+            futures = {
+                executor.submit(
+                    _best_for_date,
+                    client_factory,
+                    params,
+                    depart,
+                    routing,
+                    outbound_time_ranges,
+                    pax,
+                    options,
+                    deadline,
+                ): depart
+                for depart in dates
+            }
+            done, not_done = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
+        finally:
+            # Never block on stragglers: cancel queued dates and return now.
+            executor.shutdown(wait=False, cancel_futures=True)
+
+        results = []
+        failed = []
+        # Dates still running at the deadline, plus dates whose worker started
+        # too late and skipped the request, are pending, not "no fare".
+        pending = [futures[future] for future in not_done]
+        for future in done:
+            depart = futures[future]
+            try:
+                entry = future.result()
+            except Exception as exc:
+                failed.append({"date": depart.isoformat(), "error": str(exc)})
+                continue
+            if entry is _DEADLINE_SKIPPED:
+                pending.append(depart)
+            elif entry is not None:
+                results.append(entry)
+        failed.sort(key=lambda item: item["date"])
+        pending = sorted(depart.isoformat() for depart in pending)
+
+        if len(failed) == len(dates):
+            return {
+                "success": False,
+                "error": f"All {len(dates)} dates failed; first error: {failed[0]['error']}",
+                "trip_type": trip_type,
+                "count": 0,
+                "dates": [],
+                "failed_dates": failed,
+            }
+
+        results.sort(
+            key=lambda item: (
+                item["price_value"] is None,
+                item["price_value"] if item["price_value"] is not None else float("inf"),
+                item["depart_date"],
+            )
+        )
+        results = results[: params.limit]
         return {
             "success": True,
-            "trip_type": "ROUND_TRIP" if params.duration_days else "ONE_WAY",
+            "trip_type": trip_type,
             "date_range": f"{params.start_date} to {params.end_date}",
+            "complete": not pending,
             "count": len(results),
             "dates": results,
+            "pending_dates": pending,
+            "failed_dates": failed,
         }
     except Exception as exc:
         return {
             "success": False,
             "error": str(exc),
-            "trip_type": "ROUND_TRIP" if params.duration_days else "ONE_WAY",
+            "trip_type": trip_type,
             "count": 0,
             "dates": [],
         }

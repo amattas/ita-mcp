@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from typer.testing import CliRunner
 
 from itamx.cli import app
@@ -250,6 +251,78 @@ def test_cache_roundtrip(tmp_path, monkeypatch):
     assert cache.get(payload) is None
     cache.put(payload, response)
     assert cache.get(payload) == response
+
+
+MATRIX_ERROR = {
+    "error": {
+        "message": 'Input error for "solutionList": cannot sort by price.',
+        "type": "input",
+    },
+    "id": "errReq",
+}
+
+
+@pytest.mark.parametrize(
+    ("tool", "failing_path", "cached_entries"),
+    [
+        ("flight_search", "/v1/search", 0),
+        ("flight_detail", "/v1/summarize", 1),  # the successful search is cached
+        ("date_search", "/v1/search", 0),
+        ("location_lookup", "locationTypes", 0),
+        # An error payload already on disk from before error payloads were rejected.
+        ("cached_flight_search", None, 1),
+    ],
+)
+def test_matrix_error_payload_is_reported_and_not_cached(
+    fake_matrix, monkeypatch, tool, failing_path, cached_entries
+):
+    from itamx import cache, core
+    from itamx.client import MatrixClient
+
+    monkeypatch.delenv("ITAMX_NO_CACHE", raising=False)
+    original_post = MatrixClient._post_batch
+    original_get = MatrixClient._get_batch
+
+    def post(self, body, path):
+        if path == failing_path:
+            return MATRIX_ERROR
+        return original_post(self, body, path)
+
+    def get(self, path):
+        if failing_path and failing_path in path:
+            return MATRIX_ERROR
+        return original_get(self, path)
+
+    monkeypatch.setattr(MatrixClient, "_post_batch", post)
+    monkeypatch.setattr(MatrixClient, "_get_batch", get)
+
+    common = {"source": "TLV", "destination": "SFO"}
+    if tool == "cached_flight_search":
+        params = core.FlightSearchParams(**common, depart_date="2026-05-18")
+        assert core.execute_flight_search(params)["success"] is True
+        (entry,) = cache._cache_dir().glob("*.json")
+        doc = json.loads(entry.read_text())
+        doc["response"] = MATRIX_ERROR
+        entry.write_text(json.dumps(doc))
+        result = core.execute_flight_search(params)
+    elif tool == "location_lookup":
+        result = core.execute_location_lookup(core.LookupParams(query="Tel Aviv"))
+    elif tool == "flight_search":
+        result = core.execute_flight_search(
+            core.FlightSearchParams(**common, depart_date="2026-05-18")
+        )
+    elif tool == "flight_detail":
+        result = core.execute_flight_detail(
+            core.FlightDetailParams(**common, depart_date="2026-05-18")
+        )
+    else:
+        result = core.execute_date_search(
+            core.DateSearchParams(**common, start_date="2026-05-18", end_date="2026-05-19")
+        )
+
+    assert result["success"] is False
+    assert "cannot sort by price" in result["error"]
+    assert cache.stats()["entries"] == cached_entries
 
 
 def test_client_normalize_cabin():

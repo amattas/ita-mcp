@@ -68,6 +68,42 @@ def _normalize_cabin(cabin: str) -> str:
     return _CABIN_WIRE.get(cabin.upper().strip(), cabin)
 
 
+# Matrix's `sorts` input accepts only "default" (already cheapest-first) and
+# "duration"; anything else returns an input error instead of solutions. The
+# other public orderings are applied client-side over the returned page.
+_SORT_WIRE = {
+    "default": "default",
+    "price": "default",
+    "duration": "duration",
+    "departureTime": "default",
+    "arrivalTime": "default",
+}
+
+# Default number of solutions requested per search page.
+DEFAULT_PAGE_SIZE = 50
+
+
+def _wire_sort(sort: str) -> str:
+    try:
+        return _SORT_WIRE[sort]
+    except KeyError:
+        raise ValueError(
+            f"sort must be one of {', '.join(sorted(_SORT_WIRE))} (got {sort!r})"
+        ) from None
+
+
+class MatrixAPIError(RuntimeError):
+    """Matrix answered with a top-level `error` payload instead of results."""
+
+
+def _raise_for_matrix_error(resp: dict[str, Any]) -> dict[str, Any]:
+    error = resp.get("error")
+    if error is None:
+        return resp
+    message = error.get("message") if isinstance(error, dict) else str(error)
+    raise MatrixAPIError(f"Matrix error: {message or error}")
+
+
 def _multipart_request(
     inner_body: dict[str, Any], boundary: str, *, path: str = "/v1/search"
 ) -> bytes:
@@ -178,7 +214,7 @@ def build_search_body(
     pax: PaxCount | None = None,
     cabin: str = "COACH",
     max_stops: int | None = None,
-    page_size: int = 50,
+    page_size: int = DEFAULT_PAGE_SIZE,
     summarizers: list[str] | None = None,
     sorts: str = "default",
     change_of_airport: bool = True,
@@ -188,6 +224,8 @@ def build_search_body(
     """Build the inner JSON-RPC payload for a Matrix /v1/search call.
 
     `cabin`: COACH, PREMIUM_COACH, BUSINESS, FIRST.
+    `sorts`: public sort value, translated to the wire value Matrix accepts
+             ("duration" stays "duration", everything else becomes "default").
     `max_stops`: number of stops *relative to the route minimum*. 0 = nonstop only,
                  1 = up to 1 extra stop, etc. Matrix calls this maxLegsRelativeToMin.
     `currency`: ISO 4217 code (e.g. "USD", "ILS"). Overrides Matrix's auto-pick.
@@ -202,7 +240,7 @@ def build_search_body(
         "firstDayOfWeek": "SUNDAY",
         "internalUser": False,
         "sliceIndex": 0,
-        "sorts": sorts,
+        "sorts": _wire_sort(sorts),
         # Matrix uses 'PREMIUM-COACH' (hyphen) on the wire even though every
         # other docs / UI form is 'PREMIUM_COACH'. Translate quietly.
         "cabin": _normalize_cabin(cabin),
@@ -274,7 +312,7 @@ class MatrixClient:
         pax: PaxCount | None = None,
         cabin: str = "COACH",
         max_stops: int | None = None,
-        page_size: int = 50,
+        page_size: int = DEFAULT_PAGE_SIZE,
         summarizers: list[str] | None = None,
         change_of_airport: bool = True,
         currency: str | None = None,
@@ -285,12 +323,17 @@ class MatrixClient:
         """Run a search. Returns the raw JSON response dict.
 
         `slices` may have any length: 1 (one-way), 2 (round-trip), or 3+ (multi-city).
-        `sorts`: "default" (Matrix's blend), "price", "duration", "departureTime",
-                 "arrivalTime". Note: the response always carries enough data to
-                 re-sort client-side; this just changes Matrix's chosen ordering.
+        `sorts`: one of "default", "price", "duration", "departureTime",
+                 "arrivalTime". Matrix itself only sorts by "default" (which is
+                 cheapest-first) or "duration", so "price", "departureTime" and
+                 "arrivalTime" are sent as "default" and the caller must re-sort
+                 the returned page client-side (see `itamx.core.sorted_solutions`).
         `cache_ttl`: if set (seconds), check the on-disk cache first and store
                  fresh responses. Set 0 to skip the cache entirely. Default None
                  uses the cache module's DEFAULT_TTL_SECONDS.
+
+        Raises `MatrixAPIError` when Matrix returns an error payload; such
+        payloads are never cached.
         """
         body = build_search_body(
             slices=slices,
@@ -311,9 +354,10 @@ class MatrixClient:
             ttl = cache_ttl if cache_ttl is not None else _cache.DEFAULT_TTL_SECONDS
             hit = _cache.get(body, ttl=ttl)
             if hit is not None:
-                return hit
+                # Entries written before error payloads were rejected may hold one.
+                return _raise_for_matrix_error(hit)
 
-        resp = self._post_batch(body, "/v1/search")
+        resp = _raise_for_matrix_error(self._post_batch(body, "/v1/search"))
 
         if cache_ttl != 0:
             from itamx import cache as _cache
@@ -336,7 +380,7 @@ class MatrixClient:
             f"/v1/locationTypes/CITIES_AND_AIRPORTS/partialNames/"
             f"{encoded_name}/locations?pageSize={page_size}"
         )
-        return self._get_batch(path).get("locations", [])
+        return _raise_for_matrix_error(self._get_batch(path)).get("locations", [])
 
     def _get_batch(self, path: str) -> dict[str, Any]:
         """GET via the same multipart batch envelope (Matrix uses GET inside multipart for autocomplete)."""
@@ -385,7 +429,10 @@ class MatrixClient:
         currency: str | None = None,
         sales_city: str | None = None,
     ) -> dict[str, Any]:
-        """Fetch booking details (incl. fare bookingCode) for one solution."""
+        """Fetch booking details (incl. fare bookingCode) for one solution.
+
+        Raises `MatrixAPIError` when Matrix returns an error payload.
+        """
         solution_set = search_response.get("solutionSet")
         session = search_response.get("session")
         if not solution_set or not session:
@@ -401,7 +448,7 @@ class MatrixClient:
                 "firstDayOfWeek": "SUNDAY",
                 "internalUser": False,
                 "sliceIndex": 0,
-                "sorts": sorts,
+                "sorts": _wire_sort(sorts),
                 "solution": f"{solution_set}/{solution_id}",
                 "cabin": _normalize_cabin(cabin),
                 "maxLegsRelativeToMin": 1 if max_stops is None else max_stops,
@@ -416,4 +463,4 @@ class MatrixClient:
             body["inputs"]["currency"] = currency
         if sales_city:
             body["inputs"]["salesCity"] = sales_city
-        return self._post_batch(body, "/v1/summarize")
+        return _raise_for_matrix_error(self._post_batch(body, "/v1/summarize"))

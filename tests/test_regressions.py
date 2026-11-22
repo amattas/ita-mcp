@@ -1,10 +1,11 @@
+import json
 import unittest
 from unittest import mock
 
 from typer.testing import CliRunner
 
 from itamx.cli import app
-from itamx.client import MatrixClient, Slice
+from itamx.client import MatrixClient, Slice, build_search_body
 from itamx.render import extract_rbd, format_duration, price_float
 from itamx.request_options import SearchOptions
 from itamx.validation import parse_int_range, parse_weekdays
@@ -74,6 +75,84 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(inputs["sorts"], "duration")
         self.assertEqual(inputs["currency"], "ILS")
         self.assertEqual(inputs["salesCity"], "TLV")
+
+    def test_sort_maps_to_matrix_wire_value(self) -> None:
+        # Matrix accepts only "default" and "duration"; any other value makes it
+        # return an input error instead of solutions.
+        slices = [Slice(origin="TLV", destination="SFO", date="2026-05-18")]
+        cases = {
+            "default": "default",
+            "price": "default",
+            "duration": "duration",
+            "departureTime": "default",
+            "arrivalTime": "default",
+        }
+        for public, wire in cases.items():
+            with self.subTest(sort=public):
+                self.assertEqual(build_search_body(slices, sorts=public)["inputs"]["sorts"], wire)
+                client = RecordingPostClient()
+                client.detail({"solutionSet": "set", "session": "s"}, "sol", slices, sorts=public)
+                self.assertEqual(client.body["inputs"]["sorts"], wire)
+
+        with self.assertRaises(ValueError) as ctx:
+            build_search_body(slices, sorts="bogus")
+        self.assertIn("bogus", str(ctx.exception))
+
+    def test_search_honours_sort_order(self) -> None:
+        def solution(sol_id, price, duration, departure, arrival):
+            return {
+                "id": sol_id,
+                "displayTotal": f"USD{price}.00",
+                "itinerary": {
+                    "carriers": [{"code": "LY"}],
+                    "slices": [
+                        {
+                            "origin": {"code": "TLV"},
+                            "destination": {"code": "SFO"},
+                            "departure": f"2026-05-18T{departure}",
+                            "arrival": f"2026-05-18T{arrival}",
+                            "duration": duration,
+                            "flights": ["LY5"],
+                        }
+                    ],
+                },
+            }
+
+        # Matrix's own order is cheapest-first.
+        raw = {
+            "solutionList": {
+                "solutions": [
+                    solution("A", 100, 600, "12:00", "08:00"),
+                    solution("C", 200, 700, "09:00", "07:00"),
+                    solution("B", 300, 200, "06:00", "10:00"),
+                ]
+            }
+        }
+        expected = {
+            "default": ["A", "C", "B"],
+            "price": ["A", "C", "B"],
+            "duration": ["B", "A", "C"],
+            "departureTime": ["B", "C", "A"],
+            "arrivalTime": ["C", "A", "B"],
+        }
+        for sort, order in expected.items():
+            with self.subTest(sort=sort):
+                with (
+                    mock.patch.object(MatrixClient, "search", return_value=raw),
+                    mock.patch.object(
+                        MatrixClient, "detail", return_value={"bookingDetails": {"ok": True}}
+                    ),
+                ):
+                    result = runner.invoke(
+                        app,
+                        ["search", "TLV", "SFO", "2026-05-18", "--sort", sort,
+                         "--detail", "1", "--output", "json"],
+                    )
+                self.assertEqual(result.exit_code, 0, result.output)
+                data = json.loads(result.output)
+                self.assertEqual([s["id"] for s in data["solutions"]], order)
+                # --detail fetches the top row of the requested order.
+                self.assertEqual(list(data["details"]), order[:1])
 
     def test_search_options_share_search_and_detail_values(self) -> None:
         options = SearchOptions(
