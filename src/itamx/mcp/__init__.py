@@ -10,21 +10,24 @@ try:
         FlightDetailParams,
         FlightSearchParams,
         LookupParams,
+        MultiCitySearchParams,
         mcp,
         run,
-        run_http,
         search_airlines,
         search_dates,
         search_flights,
         search_locations,
+        search_multi_city,
         show_flight_details,
     )
+    from itamx.mcp.server_remote import run as run_http
 
     __all__ = [
         "DateSearchParams",
         "FlightDetailParams",
         "FlightSearchParams",
         "LookupParams",
+        "MultiCitySearchParams",
         "mcp",
         "run",
         "run_http",
@@ -32,6 +35,7 @@ try:
         "search_dates",
         "search_flights",
         "search_locations",
+        "search_multi_city",
         "show_flight_details",
     ]
 except ModuleNotFoundError:

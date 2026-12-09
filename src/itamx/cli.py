@@ -21,7 +21,7 @@ from itamx import airlines as airline_db
 from itamx import fleet_hints
 from itamx.client import MatrixClient, Slice
 from itamx.client import _normalize_cabin as _client_normalize_cabin
-from itamx.core import sorted_solutions
+from itamx.core import filter_by_max_duration, sorted_solutions
 from itamx.elal import (
     ElAlAwardAuthError,
     ElAlAwardClient,
@@ -42,7 +42,9 @@ from itamx.search_builder import (
     build_pax_count,
     build_routing,
     build_trip_slices,
+    check_leg_dates,
     combine_commands,
+    raw_routing,
     rbd_command,
 )
 from itamx.validation import (
@@ -472,15 +474,14 @@ def search(
 
     # Compose slices
     al_list = [a for a in airlines.split(",")] if airlines else None
+    out_routing = _validated(raw_routing, out_routing, "--out-routing")
+    ret_routing = _validated(raw_routing, ret_routing, "--ret-routing")
     out_routing_final = out_routing or _build_cli_routing(al_list, via)
     ret_routing_final = ret_routing or _build_cli_routing(al_list, via_back or via)
 
-    out_cmd_final = combine_commands(
-        rbd_command(rbd.split(",") if rbd else None), out_cmd
-    )
-    ret_cmd_final = combine_commands(
-        rbd_command(rbd.split(",") if rbd else None), ret_cmd
-    )
+    rbd_cmd = _validated(rbd_command, rbd.split(",") if rbd else None)
+    out_cmd_final = combine_commands(rbd_cmd, out_cmd)
+    ret_cmd_final = combine_commands(rbd_cmd, ret_cmd)
 
     slices = build_trip_slices(
         origin=origin,
@@ -496,14 +497,17 @@ def search(
         return_time_ranges=_validated(parse_time_ranges, ret_time),
     )
 
-    pax = build_pax_count(
-        adults=adults,
-        seniors=seniors,
-        youths=youths,
-        children=children,
-        infants_seat=infants_seat,
-        infants_lap=infants_lap,
-    )
+    try:
+        pax = build_pax_count(
+            adults=adults,
+            seniors=seniors,
+            youths=youths,
+            children=children,
+            infants_seat=infants_seat,
+            infants_lap=infants_lap,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc))
     options = SearchOptions(
         cabin=cabin.upper(),
         max_stops=max_stops,
@@ -595,12 +599,7 @@ def search(
 
     parsed, solutions = sorted_solutions(raw, sort=sort.value)
 
-    if max_duration is not None:
-        max_min = max_duration * 60
-        solutions = [
-            s for s in solutions
-            if sum(sl.duration for sl in s.itinerary.slices) <= max_min
-        ]
+    solutions = filter_by_max_duration(solutions, max_duration)
 
     # --flight filter: keep solutions whose union of slice-flights covers all
     # requested flight numbers. Comma-list, AND semantics (all must appear).
@@ -1210,14 +1209,17 @@ def multi(
         raise typer.BadParameter("Need at least 2 legs (use --leg multiple times)")
 
     al_list = [a for a in airlines.split(",")] if airlines else None
-    slices: list[Slice] = []
+    legs: list[list[str]] = []
     for spec in leg:
         parts = spec.split(":")
         if len(parts) != 3:
             raise typer.BadParameter(f"--leg must be SOURCE:DESTINATION:DATE (got {spec!r})")
-        o, d, date = parts
+        legs.append(parts)
+    dates = _validated(check_leg_dates, [date for _, _, date in legs])
+    slices: list[Slice] = []
+    for (o, d, _), date in zip(legs, dates, strict=True):
         slices.append(Slice(
-            origin=o.upper().strip(), destination=d.upper().strip(), date=date.strip(),
+            origin=o.upper().strip(), destination=d.upper().strip(), date=date,
             route_language=_build_cli_routing(al_list, None),
         ))
 

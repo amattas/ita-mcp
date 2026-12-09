@@ -9,6 +9,7 @@ the codebase evolves.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from typer.testing import CliRunner
@@ -186,6 +187,40 @@ def test_multi(fake_matrix):
         ],
     )
     assert result.exit_code == 0, result.output
+
+
+SEARCH = ["search", "TLV", "SFO", "2026-05-18", "2026-05-24"]
+MULTI = ["multi", "--leg", "TLV:LHR:2026-08-05"]
+
+
+@pytest.mark.parametrize(
+    ("args", "exit_code", "message"),
+    [
+        # Comma-separated letters, any case, with padding and empty items, still work.
+        ([*SEARCH, "--rbd", "s, M,,h"], 0, "USD500.00"),
+        ([*SEARCH, "--rbd", "Y f bc=X"], 2, "booking code"),
+        ([*SEARCH, "--rbd", "Y;Z"], 2, "booking code"),
+        ([*SEARCH, "--out-routing", "UA+\nX"], 2, "--out-routing"),
+        ([*SEARCH, "--ret-routing", "UA+ " * 51], 2, "--ret-routing"),
+        ([*SEARCH, "--infants-lap", "2"], 2, "lap infants"),
+        ([*MULTI, "--leg", "LHR:CDG:2026-08-04"], 2, "leg 2"),
+    ],
+    ids=[
+        "rbd-list",
+        "rbd-command",
+        "rbd-separator",
+        "out-routing-newline",
+        "ret-routing-too-long",
+        "lap-infants",
+        "multi-backwards",
+    ],
+)
+def test_cli_input_validation(fake_matrix, args, exit_code, message):
+    result = runner.invoke(app, args)
+    assert result.exit_code == exit_code, result.output
+    # Typer renders errors in a wrapped, possibly coloured box.
+    plain = re.sub(r"[\s│]+", " ", re.sub(r"\x1b\[[0-9;]*m", "", result.output))
+    assert message in plain
 
 
 def test_cache_stats(fake_matrix, monkeypatch):

@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Environment files (sensitive data)
+.env
+.env.*
+*.env
+
+# Tool caches and local state
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.claude/
+.python-version
+
+# Git
+.git/
+.gitignore
+.github/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Secrets and keys
+*.pem
+*.crt
+*.key
+
+# Not part of the server image (uv.lock is: the image installs the locked set)
+extension/
+tests/
+*.md
+# The package readme (pyproject.toml) is needed to build the wheel
+!README.md

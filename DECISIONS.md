@@ -2,6 +2,33 @@
 
 Project-specific decisions, newest first. Treat each as final unless superseded here.
 
+## 2026-12-09: Inbound HTTP auth is the sibling path-secret scheme
+
+- **Decision:** `itamx-mcp-http` authenticates with the path-secret scheme used by the
+  sibling MCP servers, in its obsidian-mcp variant: MCP is served only at
+  `/app/{MCP_API_KEY}/{sha256_hex(MD5_SALT + MCP_API_KEY)}/mcp`, with `/app/health`
+  public.
+- **Rejected:** OAuth.
+
+## 2026-12-09: Without MCP_API_KEY, HTTP serves only on loopback
+
+- **Decision:** with `MCP_API_KEY` unset, the HTTP server serves unauthenticated
+  `/mcp` on a loopback address only and refuses to start on any other bind host.
+- This is deliberately stricter than the calendar, homeassistant and obsidian-mcp
+  servers.
+
+## 2026-12-09: MCP stack aligned with the sibling servers
+
+- **Decision:** the `mcp` extra uses `fastmcp>=4.1.3` with FastAPI for the HTTP
+  transport, as the sibling servers do. The Python floor stays `>=3.12`.
+
+## 2026-12-09: MCP tool scope
+
+- **Decision:** the MCP server exposes flight, date, multi-city, detail, location and
+  airline search only.
+- **Excluded:** the El Al award tools (need a login session), `watch` (shells out to a
+  command) and cache clearing (not read-only). They remain CLI-only.
+
 ## 2026-11-22: Point of sale is a caller argument, not a configured default
 
 Matrix prices from the origin's point of sale when no `salesCity` is sent, so a

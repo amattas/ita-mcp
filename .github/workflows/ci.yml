@@ -28,6 +28,9 @@ jobs:
       - name: Test
         run: uv run python -m unittest discover -s tests
 
+      - name: Test (pytest)
+        run: uv run pytest
+
       - name: Compile
         run: uv run python -m compileall -q src tests
 
@@ -51,6 +54,7 @@ jobs:
                   "search_flights",
                   "show_flight_details",
                   "search_dates",
+                  "search_multi_city",
                   "search_locations",
                   "search_airlines",
               ]

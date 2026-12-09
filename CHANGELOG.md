@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- `itamx-mcp-http` now uses path-secret authentication: with `MCP_API_KEY` (and
+  `MD5_SALT`) set, MCP is served only at `/app/<key>/<hash>/mcp`; without a key it
+  serves `/mcp` on loopback only and refuses any other bind address. `/app/health` is
+  public. Added a Dockerfile and `docker-compose.yml`. The `mcp` extra now requires
+  `fastmcp>=4.1.3` and FastAPI.
+- New MCP tool `search_multi_city` for multi-city and open-jaw itineraries (two or more
+  structured legs), with the same result shape as `search_flights`.
+- MCP `search_flights`, `show_flight_details` and `search_dates` accept the full
+  passenger mix (`seniors`, `youths`, `children`, `infants_in_seat`, `infants_in_lap`)
+  and `booking_codes` (RBDs, applied to every slice). `search_dates` also accepts
+  `return_time`.
+- MCP `search_flights` and `show_flight_details` accept `outbound_routing` /
+  `return_routing` (raw Matrix routing language, replacing the `airlines`/`via` routing
+  for that slice, as the CLI does), `max_duration_hours` (post-filter applied before
+  `limit` and `rank`), and `show_flight_details` accepts `flex_days`.
+- MCP server publishes `instructions` (tool selection, point of sale, result and error
+  conventions); shared parameters are defined once with format, allowed values and an
+  example; `cabin`, `sort` and weekday inputs are enums in the tool schema (cabin and
+  weekdays stay case-insensitive). Matrix-backed tools carry `openWorldHint`.
+- MCP `search_airlines` returns `success: false` with `error` instead of raising.
+- The `resource://itamx-mcp/configuration` resource lists the registered tools instead
+  of a hand-kept list, and no longer exposes an HTTP endpoint URL.
+- CI runs the pytest suite in addition to `unittest discover`.
+- MCP `show_flight_details` rank N is now the Nth `search_flights` solution for every
+  search `limit` (1-100): time sorts and `max_duration_hours` always fetch the same
+  100-solution Matrix page instead of one sized by `limit` or `rank`. `rank` is capped
+  at 100, like `limit`.
+- Input validation (MCP and CLI): booking codes must be single letters A-Z (an RBD
+  such as `Y f bc=X` was spliced into Matrix's command line); raw routing must be
+  printable ASCII of at most 200 characters, and blank routing falls back to
+  `airlines`/`via`; lap infants cannot exceed adults plus seniors; multi-city leg dates
+  must be in travel order. MCP `search_multi_city` accepts at most 6 legs. The CLI
+  reports these as usage errors (exit 2) for `itamx search` (`--rbd`, `--out-routing`,
+  `--ret-routing`, `--infants-lap`) and `itamx multi --leg` (leg dates are now parsed
+  locally as YYYY-MM-DD).
+- `itamx-mcp-http` redacts the API key and hash from every log record when the record
+  is created (a LogRecord factory), so loggers that do not propagate to the root
+  (FastMCP's) and handlers added after startup are covered.
+- The Docker image installs the dependency set locked in `uv.lock` (`uv sync --frozen`,
+  hash-checked) instead of resolving `.[mcp]` at build time.
 - Fixed `sort="price"` (the MCP default), `departureTime` and `arrivalTime` returning no
   results: Matrix only accepts `default` and `duration`, so the client now sends those and
   orders the rest locally. Time sorts request a wider page before truncating to `limit`.

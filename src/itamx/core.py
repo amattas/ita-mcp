@@ -15,7 +15,14 @@ from itamx.client import DEFAULT_PAGE_SIZE, MatrixClient, PaxCount, Slice
 from itamx.models import SearchResponse, Solution
 from itamx.render import price_float
 from itamx.request_options import SearchOptions
-from itamx.search_builder import build_pax_count, build_routing, build_trip_slices
+from itamx.search_builder import (
+    build_pax_count,
+    build_routing,
+    build_trip_slices,
+    check_leg_dates,
+    raw_routing,
+    rbd_command,
+)
 from itamx.validation import parse_time_ranges, parse_weekdays
 
 ClientFactory = Callable[[], MatrixClient]
@@ -33,12 +40,21 @@ DATE_SEARCH_DEADLINE_SECONDS = 60.0
 # (18-50s each), where 3 workers finished 5 of 6 dates in 60s. 8 is also the
 # upper bound of the CLI's `flex --parallel` option.
 DATE_SEARCH_MAX_WORKERS = 8
+# Largest `limit` a search accepts and largest `rank` show_flight_details expands.
+MAX_SOLUTION_LIMIT = 100
+# Page requested when solutions are re-sorted (time sorts) or filtered
+# (max_duration_hours) locally. It is fixed, never derived from `limit` or `rank`, so
+# search_flights and show_flight_details sort or filter the same Matrix solutions:
+# rank N is the Nth search result whatever limit the search used.
+LOCAL_ORDER_PAGE_SIZE = max(DEFAULT_PAGE_SIZE, MAX_SOLUTION_LIMIT)
+# Matrix's own leg limit is not documented; 6 bounds the request size.
+MAX_MULTI_CITY_LEGS = 6
 
 # Parameter descriptions shared by the MCP tool signatures.
 SORT_DESCRIPTION = (
     "price or default: cheapest first (Matrix's own order); duration: shortest first; "
-    "departureTime or arrivalTime: earliest first, sorted locally over the cheapest "
-    f"solutions Matrix returns (at least {DEFAULT_PAGE_SIZE})"
+    "departureTime or arrivalTime: earliest first, sorted locally over the "
+    f"{LOCAL_ORDER_PAGE_SIZE} cheapest solutions Matrix returns"
 )
 DATE_SORT_DESCRIPTION = (
     "Which itinerary to keep per date: price or default keeps the cheapest, duration the "
@@ -53,9 +69,35 @@ SALES_CITY_DESCRIPTION = (
 CURRENCY_DESCRIPTION = (
     "ISO 4217 currency code; overrides the currency Matrix picks from the point of sale"
 )
+MAX_DURATION_DESCRIPTION = (
+    "Drop itineraries whose total flying-plus-connection time across all slices exceeds "
+    f"this many hours (local post-filter over the first {LOCAL_ORDER_PAGE_SIZE} "
+    "solutions Matrix returns: the cheapest, or the shortest with sort duration)"
+)
 
 
-class FlightSearchParams(BaseModel):
+class PassengerCounts(BaseModel):
+    """Passenger mix shared by every search."""
+
+    adults: int = Field(1, ge=1, le=9)
+    seniors: int = Field(0, ge=0, le=9)
+    youths: int = Field(0, ge=0, le=9)
+    children: int = Field(0, ge=0, le=9)
+    infants_seat: int = Field(0, ge=0, le=9)
+    infants_lap: int = Field(0, ge=0, le=9)
+
+    def pax_count(self) -> PaxCount:
+        return build_pax_count(
+            adults=self.adults,
+            seniors=self.seniors,
+            youths=self.youths,
+            children=self.children,
+            infants_seat=self.infants_seat,
+            infants_lap=self.infants_lap,
+        )
+
+
+class FlightSearchParams(PassengerCounts):
     """Parameters for a specific-date Matrix flight search."""
 
     source: str = Field(description="Source IATA city or airport code")
@@ -72,26 +114,39 @@ class FlightSearchParams(BaseModel):
     via: str | None = Field(None, description="Transit airport for both directions")
     outbound_time: str | None = Field(None, description="Outbound time window, e.g. '6-12'")
     return_time: str | None = Field(None, description="Return time window, e.g. '18-24'")
+    outbound_routing: str | None = Field(
+        None, description="Raw Matrix routing for the outbound slice; replaces airlines/via"
+    )
+    return_routing: str | None = Field(
+        None, description="Raw Matrix routing for the return slice; replaces airlines/via"
+    )
+    booking_codes: list[str] | None = Field(
+        None,
+        description="Restrict fares to these booking classes (RBDs), one letter each, "
+        "e.g. ['Y'] for full-fare economy",
+    )
     flex_days: int = Field(0, ge=0, le=7, description="Date flexibility on each side")
-    adults: int = Field(1, ge=1, le=9)
-    seniors: int = Field(0, ge=0, le=9)
-    youths: int = Field(0, ge=0, le=9)
-    children: int = Field(0, ge=0, le=9)
-    infants_seat: int = Field(0, ge=0, le=9)
-    infants_lap: int = Field(0, ge=0, le=9)
+    max_duration_hours: int | None = Field(None, ge=1, description=MAX_DURATION_DESCRIPTION)
     currency: str | None = Field(None, description=CURRENCY_DESCRIPTION)
     sales_city: str | None = Field(None, description=SALES_CITY_DESCRIPTION)
     sort: str = Field("price", description=SORT_DESCRIPTION)
-    limit: int = Field(10, ge=1, le=100, description="Maximum serialized solutions")
+    limit: int = Field(
+        10, ge=1, le=MAX_SOLUTION_LIMIT, description="Maximum serialized solutions"
+    )
 
 
 class FlightDetailParams(FlightSearchParams):
     """Parameters for searching and expanding one Matrix solution."""
 
-    rank: int = Field(1, ge=1, description="Rank to expand after applying the requested sort")
+    rank: int = Field(
+        1,
+        ge=1,
+        le=MAX_SOLUTION_LIMIT,
+        description="Rank to expand after applying the requested sort",
+    )
 
 
-class DateSearchParams(BaseModel):
+class DateSearchParams(PassengerCounts):
     """Parameters for scanning multiple Matrix departure dates."""
 
     source: str = Field(description="Source IATA city or airport code")
@@ -110,11 +165,37 @@ class DateSearchParams(BaseModel):
     airlines: list[str] | None = None
     via: str | None = None
     outbound_time: str | None = None
-    adults: int = Field(1, ge=1, le=9)
+    return_time: str | None = None
+    booking_codes: list[str] | None = None
     currency: str | None = Field(None, description=CURRENCY_DESCRIPTION)
     sales_city: str | None = Field(None, description=SALES_CITY_DESCRIPTION)
     sort: str = Field("price", description=DATE_SORT_DESCRIPTION)
     limit: int = Field(20, ge=1, le=100, description="Maximum date results")
+
+
+class MultiCityLeg(BaseModel):
+    """One leg of a multi-city itinerary."""
+
+    origin: str = Field(description="IATA airport or city code(s) departed from, e.g. 'JFK'")
+    destination: str = Field(description="IATA airport or city code(s) arrived at, e.g. 'LHR'")
+    date: str = Field(description="Departure date, YYYY-MM-DD, e.g. '2027-03-14'")
+
+
+class MultiCitySearchParams(PassengerCounts):
+    """Parameters for a multi-city (open-jaw) Matrix search."""
+
+    legs: list[MultiCityLeg] = Field(
+        min_length=2, max_length=MAX_MULTI_CITY_LEGS, description="Legs in travel order"
+    )
+    cabin: str = Field("COACH", description="COACH, PREMIUM_COACH, BUSINESS, or FIRST")
+    max_stops: int | None = Field(None, ge=0)
+    airlines: list[str] | None = None
+    currency: str | None = Field(None, description=CURRENCY_DESCRIPTION)
+    sales_city: str | None = Field(None, description=SALES_CITY_DESCRIPTION)
+    sort: str = Field("price", description=SORT_DESCRIPTION)
+    limit: int = Field(
+        10, ge=1, le=MAX_SOLUTION_LIMIT, description="Maximum serialized solutions"
+    )
 
 
 class LookupParams(BaseModel):
@@ -219,6 +300,34 @@ def sorted_solutions(
     return parsed, solutions
 
 
+def filter_by_max_duration(
+    solutions: list[Solution], max_duration_hours: int | None
+) -> list[Solution]:
+    """Keep solutions whose summed slice duration is at most `max_duration_hours`."""
+    if max_duration_hours is None:
+        return solutions
+    max_minutes = max_duration_hours * 60
+    return [
+        solution
+        for solution in solutions
+        if sum(slice_.duration for slice_ in solution.itinerary.slices) <= max_minutes
+    ]
+
+
+def _page_size(requested: int, sort: str, *, post_filtered: bool = False) -> int:
+    """Matrix page size for `requested` solutions (a search limit or a detail rank).
+
+    Matrix pages in its own order (cheapest first, or shortest for duration), so
+    the first `requested` solutions of any page are the same. A local time sort or
+    post-filter needs more than `requested` solutions to choose from, and must see
+    the same solutions for every `requested`: it gets the fixed
+    LOCAL_ORDER_PAGE_SIZE.
+    """
+    if sort in CLIENT_SIDE_SORTS or post_filtered:
+        return LOCAL_ORDER_PAGE_SIZE
+    return requested
+
+
 def _search_with_client(
     client: MatrixClient,
     slices: list[Slice],
@@ -231,7 +340,7 @@ def _search_with_client(
 def _flight_request_parts(
     params: FlightSearchParams,
     *,
-    page_size: int | None = None,
+    requested: int,
 ) -> tuple[list[Slice], PaxCount, SearchOptions]:
     parse_date(params.depart_date)
     if params.return_date:
@@ -239,34 +348,31 @@ def _flight_request_parts(
     cabin = validate_cabin(params.cabin)
     sort = validate_sort(params.sort)
     routing = build_routing(params.airlines, params.via)
+    command = rbd_command(params.booking_codes)
     slices = build_trip_slices(
         origin=params.source.upper(),
         destination=params.destination.upper(),
         depart=params.depart_date,
         ret=params.return_date,
         flex=params.flex_days,
-        outbound_routing=routing,
-        return_routing=routing,
+        # Raw routing replaces the airlines/via routing for its slice, as the
+        # CLI's --out-routing/--ret-routing do; blank raw routing is none.
+        outbound_routing=raw_routing(params.outbound_routing, "outbound_routing") or routing,
+        return_routing=raw_routing(params.return_routing, "return_routing") or routing,
+        outbound_command=command,
+        return_command=command,
         outbound_time_ranges=parse_time_ranges(params.outbound_time),
         return_time_ranges=parse_time_ranges(params.return_time),
     )
-    pax = build_pax_count(
-        adults=params.adults,
-        seniors=params.seniors,
-        youths=params.youths,
-        children=params.children,
-        infants_seat=params.infants_seat,
-        infants_lap=params.infants_lap,
-    )
-    page_size = page_size or max(params.limit, 1)
-    if sort in CLIENT_SIDE_SORTS:
-        # Matrix returns these cheapest-first; widen the page so the local time
-        # sort chooses from more than the cheapest `limit` solutions.
-        page_size = max(page_size, DEFAULT_PAGE_SIZE)
+    pax = params.pax_count()
     options = SearchOptions(
         cabin=cabin,
         max_stops=params.max_stops,
-        page_size=page_size,
+        page_size=_page_size(
+            requested,
+            sort,
+            post_filtered=params.max_duration_hours is not None,
+        ),
         sorts=sort,
         currency=params.currency,
         sales_city=params.sales_city,
@@ -280,11 +386,12 @@ def execute_flight_search(
     client_factory: ClientFactory = MatrixClient,
 ) -> dict[str, Any]:
     try:
-        slices, pax, options = _flight_request_parts(params)
+        slices, pax, options = _flight_request_parts(params, requested=params.limit)
         with client_factory() as client:
             raw = _search_with_client(client, slices, pax, options)
 
         parsed, solutions = sorted_solutions(raw, sort=params.sort)
+        solutions = filter_by_max_duration(solutions, params.max_duration_hours)
         serialized = [serialize_solution(solution) for solution in solutions[: params.limit]]
         return {
             "success": True,
@@ -370,10 +477,11 @@ def execute_flight_detail(
     client_factory: ClientFactory = MatrixClient,
 ) -> dict[str, Any]:
     try:
-        slices, pax, options = _flight_request_parts(params, page_size=max(params.rank, 1))
+        slices, pax, options = _flight_request_parts(params, requested=params.rank)
         with client_factory() as client:
             raw = _search_with_client(client, slices, pax, options)
             _, solutions = sorted_solutions(raw, sort=params.sort)
+            solutions = filter_by_max_duration(solutions, params.max_duration_hours)
             if not solutions:
                 raise ValueError("No solutions returned")
             if params.rank > len(solutions):
@@ -418,7 +526,9 @@ def _best_for_date(
     params: DateSearchParams,
     depart: dt.date,
     routing: str | None,
+    command: str | None,
     outbound_time_ranges: list[tuple[str, str]],
+    return_time_ranges: list[tuple[str, str]],
     pax: PaxCount,
     options: SearchOptions,
     deadline: float,
@@ -438,7 +548,10 @@ def _best_for_date(
         ret=return_date.isoformat() if return_date else None,
         outbound_routing=routing,
         return_routing=routing,
+        outbound_command=command,
+        return_command=command,
         outbound_time_ranges=outbound_time_ranges,
+        return_time_ranges=return_time_ranges,
     )
     # Each worker owns its client, so a straggler that outlives the sweep never
     # touches a client someone else has closed.
@@ -494,8 +607,10 @@ def execute_date_search(
 
         routing = build_routing(params.airlines, params.via)
         # Validate once, before any worker or client exists.
+        command = rbd_command(params.booking_codes)
         outbound_time_ranges = parse_time_ranges(params.outbound_time)
-        pax = build_pax_count(adults=params.adults)
+        return_time_ranges = parse_time_ranges(params.return_time)
+        pax = params.pax_count()
         options = SearchOptions(
             cabin=cabin,
             max_stops=params.max_stops,
@@ -518,7 +633,9 @@ def execute_date_search(
                     params,
                     depart,
                     routing,
+                    command,
                     outbound_time_ranges,
+                    return_time_ranges,
                     pax,
                     options,
                     deadline,
@@ -587,6 +704,57 @@ def execute_date_search(
         }
 
 
+def execute_multi_city_search(
+    params: MultiCitySearchParams,
+    *,
+    client_factory: ClientFactory = MatrixClient,
+) -> dict[str, Any]:
+    """Search a multi-city itinerary; same result shape as `execute_flight_search`."""
+    try:
+        cabin = validate_cabin(params.cabin)
+        sort = validate_sort(params.sort)
+        routing = build_routing(params.airlines, None)
+        dates = check_leg_dates([leg.date for leg in params.legs])
+        slices = [
+            Slice(
+                origin=leg.origin.strip().upper(),
+                destination=leg.destination.strip().upper(),
+                date=date,
+                route_language=routing,
+            )
+            for leg, date in zip(params.legs, dates, strict=True)
+        ]
+        pax = params.pax_count()
+        options = SearchOptions(
+            cabin=cabin,
+            max_stops=params.max_stops,
+            page_size=_page_size(params.limit, sort),
+            sorts=sort,
+            currency=params.currency,
+            sales_city=params.sales_city,
+        )
+        with client_factory() as client:
+            raw = _search_with_client(client, slices, pax, options)
+
+        parsed, solutions = sorted_solutions(raw, sort=sort)
+        serialized = [serialize_solution(solution) for solution in solutions[: params.limit]]
+        return {
+            "success": True,
+            "trip_type": "MULTI_CITY",
+            "count": len(serialized),
+            "total_count": parsed.solutionCount or len(solutions),
+            "solutions": serialized,
+        }
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": str(exc),
+            "trip_type": "MULTI_CITY",
+            "count": 0,
+            "solutions": [],
+        }
+
+
 def execute_location_lookup(
     params: LookupParams,
     *,
@@ -601,8 +769,11 @@ def execute_location_lookup(
 
 
 def execute_airline_lookup(params: AirlineLookupParams) -> dict[str, Any]:
-    if not params.query:
-        airlines = list(airline_db.all_airlines().values())[: params.limit]
-    else:
-        airlines = airline_db.search(params.query, limit=params.limit)
-    return {"success": True, "count": len(airlines), "airlines": airlines}
+    try:
+        if not params.query:
+            airlines = list(airline_db.all_airlines().values())[: params.limit]
+        else:
+            airlines = airline_db.search(params.query, limit=params.limit)
+        return {"success": True, "count": len(airlines), "airlines": airlines}
+    except Exception as exc:
+        return {"success": False, "error": str(exc), "count": 0, "airlines": []}

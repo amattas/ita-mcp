@@ -20,9 +20,9 @@ def run() -> None:
 
 
 def run_http() -> None:
-    """Run the MCP server over streamable HTTP."""
+    """Run the MCP server over streamable HTTP (path-secret auth, see server_remote)."""
     try:
-        from itamx.mcp.server import run_http as _run_http
+        from itamx.mcp.server_remote import run as _run_http
     except ModuleNotFoundError:
         print(
             "MCP dependencies are not installed.\n"

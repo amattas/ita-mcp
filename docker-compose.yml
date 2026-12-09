@@ -1,0 +1,35 @@
+# Local run of the image, hardened: read-only root, /tmp tmpfs, uid 1000, no
+# capabilities, cache on the /data volume, port published on loopback only.
+# MCP_API_KEY and MD5_SALT are read from the shell environment (for example
+# `op run --env-file=... -- docker compose up`); compose refuses to start when
+# either is unset or empty. Nothing secret is stored in this file.
+services:
+  itamx-mcp:
+    build: .
+    image: itamx-mcp:dev
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      MCP_API_KEY: ${MCP_API_KEY:?MCP_API_KEY must be set (generate one with openssl rand -hex 32)}
+      MD5_SALT: ${MD5_SALT:?MD5_SALT must be set (generate one with openssl rand -hex 16)}
+      HOST: 0.0.0.0
+      PORT: "8000"
+      DEBUG: ${DEBUG:-false}
+      HOME: /data/home
+      ITAMX_CACHE_DIR: /data/cache
+    volumes:
+      - itamx-data:/data
+    tmpfs:
+      - /tmp
+    read_only: true
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # uvicorn's graceful shutdown is 10 s (tarpitted requests are cut off).
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  itamx-data:

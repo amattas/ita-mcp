@@ -164,13 +164,14 @@ class MCPServiceTests(unittest.TestCase):
 
     def test_time_sorts_request_a_wider_page_than_limit(self) -> None:
         # Matrix cannot order by time, so the client-side sort needs more than
-        # the cheapest `limit` solutions to choose from.
+        # the cheapest `limit` solutions to choose from: always the same page,
+        # whatever the limit, so show_flight_details ranks the same list.
         for sort, page_size in (
             ("default", 5),
             ("price", 5),
             ("duration", 5),
-            ("departureTime", 50),
-            ("arrivalTime", 50),
+            ("departureTime", 100),
+            ("arrivalTime", 100),
         ):
             with self.subTest(sort=sort):
                 client = FakeMatrixClient()
