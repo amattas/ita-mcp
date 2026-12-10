@@ -2,7 +2,7 @@
 
 Shared by both entry points (``python -m src.server`` over stdio and
 ``python -m src.server_remote`` over HTTP) and the cache. Secrets (the MCP API key
-and its path hash, the parts of ``REDIS_URL`` that can carry a password) are
+and its path hash, the parts of ``DATABASE_URL`` that can carry a password) are
 registered with ``register_secrets()``. From the first registration on, every record
 a ``logging.Logger`` creates in this process is redacted as it is created, whichever
 logger or handler later emits it.

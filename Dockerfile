@@ -46,8 +46,8 @@ RUN pip install --upgrade pip && \
     rm -rf /wheels
 
 # Create a non-root user to run the app. Nothing is written to disk at runtime: the
-# Matrix response cache and the Matrix web key live in Redis (REDIS_URL) or, for the
-# key only, in process memory, so the root filesystem can be mounted read-only.
+# Matrix response cache and the Matrix web key live in PostgreSQL (DATABASE_URL) or
+# in process memory, so the root filesystem can be mounted read-only.
 RUN useradd -m -u 1000 mcp && chown -R mcp:mcp /app
 USER mcp
 
@@ -60,7 +60,7 @@ ENV PORT=8000
 # Expose port 8000 for HTTP access
 EXPOSE 8000
 
-# Lightweight health check that doesn't touch Matrix or Redis. It follows PORT
+# Lightweight health check that doesn't touch Matrix or the database. It follows PORT
 # (default 8000) like the server. localhost resolves to 127.0.0.1 and ::1 and both
 # are tried, so it works for HOST=0.0.0.0, 127.0.0.1, ::, ::1 or localhost; a container
 # bound to one other specific address needs its own health check.

@@ -7,6 +7,6 @@ exclude = ["*.md"]
 
 [lint]
 # BLE001: MCP tool handlers, service boundaries and the cache deliberately catch
-# Exception and return or log an error, so one failing Matrix query or Redis call
+# Exception and return or log an error, so one failing Matrix query or cache call
 # cannot crash them.
 extend-ignore = ["BLE001"]

@@ -308,8 +308,8 @@ def run() -> None:
     else:
         logger.info("MCP endpoint (UNAUTHENTICATED): %s/mcp", base)
     logger.info("Health check (public): %s%s", base, HEALTH_PATH)
-    # Reads REDIS_URL now, so its password is registered for redaction and the cache
-    # state is logged at startup; it does not connect (the first search does).
+    # Reads DATABASE_URL now, so its password is registered for redaction and the
+    # cache state is logged at startup; it does not connect (the first search does).
     get_cache()
 
     uvicorn.run(

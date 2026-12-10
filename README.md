@@ -9,7 +9,7 @@ Full documentation (getting started, configuration, authentication, tools, deplo
 - **Six read-only MCP tools**: fixed-date, flexible-date and multi-city search, itinerary detail, location lookup and airline lookup.
 - **Two transports**: STDIO (`python -m src.server`) and streamable HTTP (`python -m src.server_remote`).
 - **HTTP API** with dual-factor path authentication, a 30 s tarpit on wrong paths, a Host/Origin guard when keyless (loopback only), and redaction of the secret path from every log record.
-- **Optional Redis cache**: with `REDIS_URL` set, repeated identical searches within an hour are answered from Redis. A Redis outage never fails a tool call. Nothing is written to disk.
+- **Optional cache**: with `DATABASE_URL` (PostgreSQL) or `CACHE_BACKEND=memory` set, repeated identical searches within an hour are answered from the cache. A database outage never fails a tool call. Nothing is written to disk.
 - **Container image**: `python:3.14-slim`, non-root, read-only root filesystem in Compose, healthcheck on `/app/health`.
 
 ## Quick Start
@@ -41,19 +41,19 @@ Then add this to your Claude Desktop config file:
 ```
 
 `python -m src.server` speaks stdio only and opens no network port. No configuration is
-required; set `REDIS_URL` in `env` to cache responses.
+required; set `CACHE_BACKEND=memory` (or `DATABASE_URL`) in `env` to cache responses.
 
 ### HTTP server in Docker
 
 ```bash
 export MCP_API_KEY="$(openssl rand -hex 32)" MD5_SALT="$(openssl rand -hex 16)"
-export REDIS_PASSWORD="$(openssl rand -hex 24)"
+export CACHE_BACKEND=memory   # or DATABASE_URL from your secrets manager
 docker compose up --build
 ```
 
-In practice export the three values from your secrets manager so they survive restarts.
-Compose starts the server and a Redis cache; it stops before starting anything if any of
-the three is unset or empty. The server publishes `127.0.0.1:8000` only; put a TLS gateway
+In practice export the values from your secrets manager so they survive restarts.
+Compose starts the server alone; it stops before starting anything if `MCP_API_KEY` or
+`MD5_SALT` is unset or empty. The server publishes `127.0.0.1:8000` only; put a TLS gateway
 in front of it and point an MCP client at the authenticated URL described in
 [Authentication](#authentication).
 
@@ -63,10 +63,10 @@ in front of it and point an MCP client at the authenticated URL described in
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `REDIS_URL` | No | unset | `redis://` or `rediss://` URL of the response cache, e.g. `redis://:<password>@redis:6379/0`. Unset: no caching. The password is redacted from every log record |
-| `CACHE_KEY_PREFIX` | No | `ita-mcp:` | Prefix of every Redis key, for sharing a Redis between services |
-| `CACHE_TTL_SEARCH` | No | `3600` | Seconds an identical Matrix search is answered from Redis; `0` disables response caching |
-| `CACHE_TTL_MATRIX_KEY` | No | `2592000` (30 days) | Seconds the Matrix public web key is kept in Redis; `0` keeps it out of Redis |
+| `DATABASE_URL` | No | unset | PostgreSQL URL of the response cache, e.g. `postgresql://ita_mcp:<password>@<host>:5432/ita_mcp?sslmode=require`. Unset (and no `CACHE_BACKEND`): no caching. Percent-encode special characters in the user name, password and query values (`@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F`, `%` as `%25`, `[`/`]` as `%5B`/`%5D`): a URL that libpq and URL parsers read differently, or with an `@` after the one ending the user name and password (an unencoded `@` in a query value included), disables the cache with one error, as does a string libpq cannot parse. The URL and password are redacted from every log record; a password under 8 characters cannot be (startup warns) |
+| `CACHE_BACKEND` | No | unset | `memory` for a process-local cache (local development); takes precedence over `DATABASE_URL` |
+| `CACHE_TTL_SEARCH` | No | `3600` | Seconds an identical Matrix search is answered from the cache; `0` disables response caching |
+| `CACHE_TTL_MATRIX_KEY` | No | `2592000` (30 days) | Seconds the Matrix public web key is kept in the cache; `0` keeps it out of the cache |
 | `MATRIX_API_KEY` | No | fetched | Matrix's public web key (not a secret; every visitor's browser receives it). Unset: fetched from matrix.itasoftware.com once per process, with a bundled fallback |
 | `MCP_API_KEY` | HTTP server: yes, unless `HOST` is loopback | unset | Path-secret key; see [Authentication](#authentication). ASCII letters, digits, `-` and `_`; under 16 characters logs a warning, and under 8 the key is not masked in logs (the hash still is). Generate with `openssl rand -hex 32` |
 | `MD5_SALT` | No | empty | Salt for the path hash (SHA-256; the name is historical). Empty means an unsalted hash and logs a warning. Generate with `openssl rand -hex 16` |
@@ -76,15 +76,18 @@ in front of it and point an MCP client at the authenticated URL described in
 
 ### Caching
 
-Without `REDIS_URL` every search goes to Matrix. With it, a `/v1/search` request body
-identical to one made within `CACHE_TTL_SEARCH` seconds is answered from Redis (key
-`<prefix>search:<sha256 of the body>`, JSON value, Redis `EX` expiry). Matrix error
-payloads are never cached. Detail and location lookups are not cached;
-`show_flight_details` re-runs its search, so that search can be a cache hit.
+`CACHE_BACKEND=memory` selects a process-local cache; otherwise a set `DATABASE_URL`
+selects PostgreSQL; with neither, every search goes to Matrix. With a cache, a
+`/v1/search` request body identical to one made within `CACHE_TTL_SEARCH` seconds is
+answered from it (key `search:<sha256 of the body>`, JSON value). Matrix error payloads
+are never cached. Detail and location lookups are not cached; `show_flight_details`
+re-runs its search, so that search can be a cache hit.
 
-If Redis is unreachable or returns an error, the server logs a warning, runs the search
-against Matrix, and does not try Redis again for 30 seconds. Tools never fail because of
-the cache.
+The PostgreSQL backend connects lazily and creates an `UNLOGGED` table, `cache_entries`,
+on first use (the database user needs `CREATE` on schema `public`). If the database is
+unreachable or returns an error, the server logs it, runs the search against Matrix, and
+does not try the database again for 30 seconds. Tools never fail because of the cache.
+See [Configuration](docs/configuration.md#the-postgresql-backend).
 
 ## Authentication
 
@@ -134,7 +137,7 @@ salt if a URL leaks.
 
 ```bash
 docker build -t ita-mcp:dev .
-docker run --rm -p 127.0.0.1:8000:8000 -e MCP_API_KEY -e MD5_SALT -e REDIS_URL ita-mcp:dev
+docker run --rm -p 127.0.0.1:8000:8000 -e MCP_API_KEY -e MD5_SALT -e DATABASE_URL ita-mcp:dev
 ```
 
 The commands pass the secrets through by name, never as values on the command line. The
@@ -142,9 +145,8 @@ image builds wheels with pip, runs `python -m src.server_remote` as a non-root u
 (uid 1000), listens on 8000 and has a healthcheck on `/app/health`.
 
 `docker-compose.yml` runs the server with a read-only root filesystem, a `/tmp` tmpfs,
-no capabilities and `no-new-privileges`, and a `redis` service (pinned image, no
-published port, no persistence, 128 MB LRU, password from `REDIS_PASSWORD`) hardened
-the same way. Neither container writes to disk.
+no capabilities and `no-new-privileges`; it passes `DATABASE_URL` and `CACHE_BACKEND`
+through from the shell. The container writes nothing to disk.
 
 ## Available MCP Tools
 
@@ -243,8 +245,10 @@ ruff check . && ruff format --check . && mypy && bandit -q -r src
 
 These are the steps of the `Checks` workflow (the fleet `python-ci` on Python 3.14, which
 also runs actionlint, `pip-audit --strict` and dependency review). Tests are hermetic:
-Matrix responses come from fixtures and Redis is an in-process `fakeredis`. Single-file
-pytest runs fail the coverage floor; add `--no-cov` for a focused run.
+Matrix responses come from fixtures and the cache is the memory backend. The PostgreSQL
+cache tests run only with `TEST_DATABASE_URL` pointing at a scratch database (see
+[Getting Started](docs/getting-started.md#tests-and-lint)). Single-file pytest runs fail
+the coverage floor; add `--no-cov` for a focused run.
 
 Build the docs in their own environment:
 

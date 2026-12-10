@@ -35,7 +35,7 @@ from uvicorn.protocols.utils import (
 
 from src import server_remote
 from src._version import __version__
-from tests.conftest import REDIS_PASSWORD, REDIS_URL
+from tests.conftest import DATABASE_PASSWORD, DATABASE_URL
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -410,7 +410,7 @@ def test_host_origin_guard_covers_whole_app_only_without_key(
                 "MD5_SALT": SALT,
                 "HOST": "0.0.0.0",
                 "PORT": "9001",
-                "REDIS_URL": REDIS_URL,
+                "DATABASE_URL": DATABASE_URL,
             },
             "0.0.0.0",
             9001,
@@ -421,7 +421,7 @@ def test_host_origin_guard_covers_whole_app_only_without_key(
     ids=[
         "defaults",
         "blank-means-default",
-        "keyed-any-interface-with-redis",
+        "keyed-any-interface-with-database",
         "v6-trimmed-brackets-stripped",
         "localhost-lowercased",
     ],
@@ -453,11 +453,13 @@ def test_run_reads_env_and_never_logs_secrets(
     if "MCP_API_KEY" in env:
         # A stray record on any logger, through the root handlers run() configured
         logging.getLogger("ita_mcp.probe").warning("request for %s", MCP_PATH)
-        logging.getLogger("ita_mcp.probe").warning("cache at %s", REDIS_URL)
-    # run() reports the cache state at startup, never the Redis password.
-    cache_state = "Redis cache enabled" if "REDIS_URL" in env else "not cached"
+        logging.getLogger("ita_mcp.probe").warning("cache at %s", DATABASE_URL)
+    # run() reports the cache state at startup, never the database password.
+    cache_state = (
+        "Cache enabled: postgres backend" if "DATABASE_URL" in env else "Cache disabled"
+    )
     assert cache_state in caplog.text
-    assert REDIS_PASSWORD not in caplog.text
+    assert DATABASE_PASSWORD not in caplog.text
     [kwargs] = calls
     assert (kwargs["host"], kwargs["port"]) == (host, port)
     [(checked_host, checked_port, logged_before_check)] = checked

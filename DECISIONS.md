@@ -2,6 +2,36 @@
 
 Project-specific decisions, newest first. Treat each as final unless superseded here.
 
+## 2026-12-10: PostgreSQL cache (fleet module), no Redis
+
+- **Decision:** the Redis cache is replaced by the fleet cache module, copied per repo
+  from calendar-mcp/homeassistant-mcp `src/services/cache.py`, per the infra decision
+  "Replace Valkey with Postgres-backed caches" (mattas-net-infra DECISIONS.md,
+  2026-11-13): `CACHE_BACKEND=memory` selects a process-local cache, otherwise
+  `DATABASE_URL` selects PostgreSQL, otherwise nothing is cached. No dual backend:
+  `REDIS_URL`, `CACHE_KEY_PREFIX`, the `redis` dependency and the Compose `redis`
+  service are removed. Choosing Redis on 2026-12-09 was a mistake, reversed here.
+- PostgreSQL: lazy sync psycopg pool, an `UNLOGGED` `cache_entries` table created on
+  first connect (pure cache), 30 s backoff after any database error; a cache error
+  never fails a tool. Matrix error payloads are still never cached; nothing is written
+  to disk.
+- `CACHE_TTL_SEARCH` (3600 s) and `CACHE_TTL_MATRIX_KEY` (30 days) keep their names
+  as the module's `CacheTTL.SEARCH`/`MATRIX_KEY` (`CACHE_TTL_<NAME>`, the siblings'
+  scheme); they are now read once at startup. Keys lose the `ita-mcp:` prefix (each
+  service has its own database).
+- ita-specific additions live after the copied code in `cache.py`: `CacheTTL`, and the
+  process-wide `get_cache()`, which registers the `DATABASE_URL` secrets with log
+  redaction (the URL parts as urllib reads them and the password as libpq reads it),
+  keeps the warning for a password too short to redact, and logs the backend (database
+  host and name only). Fail closed: a URI is used only if libpq and urllib read the
+  same user, password and hosts from it (percent-decoded, `user`/`password`/`host`
+  query parameters applied, last one wins) and no `@` follows libpq's userinfo (so an
+  unencoded `@` in a query value is rejected too); otherwise, and for any string libpq
+  cannot parse, `get_cache()` logs one error, returns None and never raises, and the
+  URL never reaches a pool. Key/value strings are not compared. ita-mcp still has no
+  cache tools.
+- Supersedes "Optional Redis cache, nothing on disk" below.
+
 ## 2026-12-09: MCP server only; the CLI, El Al and the extension are removed
 
 - **Decision:** the project is an MCP server only. The `itamx` CLI (including `watch`,
@@ -30,6 +60,8 @@ Project-specific decisions, newest first. Treat each as final unless superseded 
 
 ## 2026-12-09: Optional Redis cache, nothing on disk
 
+- **Superseded** by "PostgreSQL cache (fleet module), no Redis" above (the "nothing on
+  disk" part stands).
 - **Decision:** with `REDIS_URL` set, Matrix search responses are cached in Redis (JSON,
   key prefix `CACHE_KEY_PREFIX`, default `ita-mcp:`; TTL `CACHE_TTL_SEARCH`, default
   3600 s as the disk cache had). Unset: no caching. The on-disk cache is removed.
