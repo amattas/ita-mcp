@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - **Breaking:** the Redis cache is replaced by the fleet PostgreSQL cache (the cache
   module shared with calendar-mcp and homeassistant-mcp). `REDIS_URL` and
