@@ -479,17 +479,30 @@ def test_process_cache_is_built_once_and_never_logs_the_password(
 
 
 @pytest.mark.parametrize(
-    ("value", "expected"),
-    [(None, 3600), ("60", 60), ("0", 0), ("-5", 3600), ("soon", 3600)],
-    ids=["default", "custom", "zero-disables", "negative-uses-default", "not-a-number"],
+    ("name", "value", "expected"),
+    [
+        ("SEARCH", None, 3600),
+        ("SEARCH", "60", 60),
+        ("SEARCH", "0", 0),
+        ("SEARCH", "-5", 3600),
+        ("SEARCH", "soon", 3600),
+        ("MATRIX_KEY", "600", 600),
+    ],
+    ids=[
+        "default",
+        "custom",
+        "zero-disables",
+        "negative-uses-default",
+        "not-a-number",
+        "matrix-key-custom",
+    ],
 )
 def test_ttls_come_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: int
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str | None, expected: int
 ) -> None:
+    defaults = {"SEARCH": 3600, "MATRIX_KEY": 30 * 24 * 3600}
     if value is not None:
-        monkeypatch.setenv("CACHE_TTL_SEARCH", value)
-    assert cache_module._get_cache_ttl("SEARCH", 3600) == expected
-    assert (cache_module.CacheTTL.SEARCH, cache_module.CacheTTL.MATRIX_KEY) == (
-        3600,
-        30 * 24 * 3600,
-    )
+        monkeypatch.setenv(f"CACHE_TTL_{name}", value)
+    assert cache_module._get_cache_ttl(name, defaults[name]) == expected
+    # CacheTTL read the (unset) environment once, at import.
+    assert getattr(cache_module.CacheTTL, name) == defaults[name]

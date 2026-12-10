@@ -198,6 +198,7 @@ def test_search_key_is_stable_and_order_independent():
         (None, "empty", LIVE_KEY, LIVE_KEY, 1, LIVE_KEY),
         (None, "down", LIVE_KEY, LIVE_KEY, 1, None),
         (None, "malformed", LIVE_KEY, LIVE_KEY, 1, LIVE_KEY),
+        (None, "corrupt", LIVE_KEY, LIVE_KEY, 1, LIVE_KEY),
         (None, "ttl-zero", LIVE_KEY, LIVE_KEY, 1, None),
     ],
     ids=[
@@ -208,6 +209,7 @@ def test_search_key_is_stable_and_order_independent():
         "fetched-and-stored",
         "database-down",
         "cached-value-malformed",
+        "cached-value-not-json",
         "ttl-zero-not-stored",
     ],
 )
@@ -226,6 +228,9 @@ def test_matrix_web_key_resolution(
         store.set(keyfetch.CACHE_KEY, STORED_KEY, ttl=60)
     elif cached == "malformed":
         store.set(keyfetch.CACHE_KEY, "not-a-key", ttl=60)
+    elif cached == "corrupt":
+        # Stored text that is not JSON: read as a miss, then overwritten.
+        store._backend.set(keyfetch.CACHE_KEY, "{not json", 60)
     elif cached == "ttl-zero":
         monkeypatch.setattr(cache.CacheTTL, "MATRIX_KEY", 0)
     fetches: list[None] = []
