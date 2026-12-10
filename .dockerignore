@@ -41,6 +41,13 @@ wheels/
 # Not part of the server image (uv.lock is: the image installs the locked set)
 extension/
 tests/
+docs/
+site/
+scripts/
+zensical.toml
+requirements-docs.txt
+ruff.toml
+.pre-commit-config.yaml
 *.md
 # The package readme (pyproject.toml) is needed to build the wheel
 !README.md
