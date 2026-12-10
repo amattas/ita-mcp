@@ -62,8 +62,9 @@ def _resolve() -> str:
 
     live = _fetch_live()
     if live:
-        if store is not None:
-            store.set(CACHE_KEY, live, matrix_key_ttl())
+        ttl = matrix_key_ttl()
+        if store is not None and ttl > 0:
+            store.set(CACHE_KEY, live, ttl)
         return live
     return _FALLBACK
 

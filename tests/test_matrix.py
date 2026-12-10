@@ -189,6 +189,7 @@ def test_client_normalize_cabin():
         (None, "empty", LIVE_KEY, LIVE_KEY, 1, LIVE_KEY),
         (None, "down", LIVE_KEY, LIVE_KEY, 1, None),
         (None, "malformed", LIVE_KEY, LIVE_KEY, 1, LIVE_KEY),
+        (None, "ttl-zero", LIVE_KEY, LIVE_KEY, 1, None),
     ],
     ids=[
         "env",
@@ -198,6 +199,7 @@ def test_client_normalize_cabin():
         "fetched-and-stored",
         "redis-down",
         "redis-value-malformed",
+        "ttl-zero-not-stored",
     ],
 )
 def test_matrix_web_key_resolution(
@@ -215,6 +217,8 @@ def test_matrix_web_key_resolution(
         store.set(keyfetch.CACHE_KEY, "not-a-key", ttl=60)
     elif redis == "down":
         server.connected = False
+    elif redis == "ttl-zero":
+        monkeypatch.setenv("CACHE_TTL_MATRIX_KEY", "0")
     fetches: list[None] = []
 
     def fetch_live():
@@ -230,6 +234,8 @@ def test_matrix_web_key_resolution(
     assert len(fetches) == live_fetches
     if server is not None:
         server.connected = True
+        # Only a real Redis failure starts the backoff (a skipped store does not).
+        assert (store._down_until > 0) is (redis == "down")
         assert store.get(keyfetch.CACHE_KEY) == stored_after
         if stored_after == LIVE_KEY:
             ttl = store.client.ttl(f"ita-mcp:{keyfetch.CACHE_KEY}")

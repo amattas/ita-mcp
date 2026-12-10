@@ -14,7 +14,7 @@
   `tini`) and no longer needs a `/data` volume.
 - **Breaking:** the on-disk cache is replaced by an optional Redis cache. Set
   `REDIS_URL` to cache Matrix search responses (`CACHE_TTL_SEARCH`, default 3600 s) and
-  the Matrix web key (`CACHE_TTL_MATRIX_KEY`, default 30 days) under
+  the Matrix web key (`CACHE_TTL_MATRIX_KEY`, default 30 days; 0 disables either) under
   `CACHE_KEY_PREFIX` (default `ita-mcp:`); unset, nothing is cached. A Redis outage or
   error never fails a tool. `ITAMX_CACHE_DIR` and `ITAMX_NO_CACHE` are removed,
   `ITAMX_API_KEY` is renamed `MATRIX_API_KEY`, and `ITAMX_LIVE` (live smoke tests) is

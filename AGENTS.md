@@ -18,7 +18,7 @@ An ITA Matrix airfare search **Model Context Protocol (MCP) server** with six re
 | Variable | Purpose |
 |---|---|
 | `REDIS_URL` | Optional Redis response cache; unset means no caching |
-| `CACHE_KEY_PREFIX`, `CACHE_TTL_SEARCH`, `CACHE_TTL_MATRIX_KEY` | Cache key prefix (`ita-mcp:`) and TTLs (3600 s, 30 days) |
+| `CACHE_KEY_PREFIX`, `CACHE_TTL_SEARCH`, `CACHE_TTL_MATRIX_KEY` | Cache key prefix (`ita-mcp:`) and TTLs (3600 s, 30 days; 0 disables either) |
 | `MATRIX_API_KEY` | Matrix's public web key; fetched when unset |
 | `MCP_API_KEY`, `MD5_SALT`, `HOST`, `PORT`, `DEBUG` | HTTP server; see `docs/configuration.md` |
 

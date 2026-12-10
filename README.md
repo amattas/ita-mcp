@@ -66,7 +66,7 @@ in front of it and point an MCP client at the authenticated URL described in
 | `REDIS_URL` | No | unset | `redis://` or `rediss://` URL of the response cache, e.g. `redis://:<password>@redis:6379/0`. Unset: no caching. The password is redacted from every log record |
 | `CACHE_KEY_PREFIX` | No | `ita-mcp:` | Prefix of every Redis key, for sharing a Redis between services |
 | `CACHE_TTL_SEARCH` | No | `3600` | Seconds an identical Matrix search is answered from Redis; `0` disables response caching |
-| `CACHE_TTL_MATRIX_KEY` | No | `2592000` (30 days) | Seconds the Matrix public web key is kept in Redis |
+| `CACHE_TTL_MATRIX_KEY` | No | `2592000` (30 days) | Seconds the Matrix public web key is kept in Redis; `0` keeps it out of Redis |
 | `MATRIX_API_KEY` | No | fetched | Matrix's public web key (not a secret; every visitor's browser receives it). Unset: fetched from matrix.itasoftware.com once per process, with a bundled fallback |
 | `MCP_API_KEY` | HTTP server: yes, unless `HOST` is loopback | unset | Path-secret key; see [Authentication](#authentication). ASCII letters, digits, `-` and `_`; under 16 characters logs a warning, and under 8 the key is not masked in logs (the hash still is). Generate with `openssl rand -hex 32` |
 | `MD5_SALT` | No | empty | Salt for the path hash (SHA-256; the name is historical). Empty means an unsalted hash and logs a warning. Generate with `openssl rand -hex 16` |

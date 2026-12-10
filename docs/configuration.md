@@ -25,7 +25,7 @@ Both transports read these.
 | `REDIS_URL` | unset | `redis://` or `rediss://` URL, e.g. `redis://:<password>@redis:6379/0`. Unset: no caching. An unparseable URL logs an error (without the URL) and disables the cache. The password and user are redacted from every log record |
 | `CACHE_KEY_PREFIX` | `ita-mcp:` | Prefix of every key, so several services can share one Redis |
 | `CACHE_TTL_SEARCH` | `3600` | Seconds an identical Matrix search is answered from Redis; `0` disables response caching. A negative or non-numeric value logs a warning and uses the default |
-| `CACHE_TTL_MATRIX_KEY` | `2592000` (30 days) | Seconds the Matrix web key is kept in Redis |
+| `CACHE_TTL_MATRIX_KEY` | `2592000` (30 days) | Seconds the Matrix web key is kept in Redis; `0` keeps it out of Redis (process memory only). Negative or non-numeric values log a warning and use the default |
 | `MATRIX_API_KEY` | unset | Matrix's public web API key, if you want to pin it. This key is public (every browser receives it) and is unrelated to `MCP_API_KEY` |
 
 ### What is cached

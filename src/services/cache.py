@@ -13,7 +13,8 @@ Environment:
     CACHE_KEY_PREFIX      prefix of every key (default ``ita-mcp:``).
     CACHE_TTL_SEARCH      seconds a search response is served from Redis
                           (default 3600; 0 disables response caching).
-    CACHE_TTL_MATRIX_KEY  seconds the Matrix web key is kept (default 30 days).
+    CACHE_TTL_MATRIX_KEY  seconds the Matrix web key is kept (default 30 days;
+                          0 keeps it out of Redis, in process memory only).
 """
 
 from __future__ import annotations
@@ -69,7 +70,7 @@ def search_ttl() -> int:
 
 
 def matrix_key_ttl() -> int:
-    """Seconds the Matrix web key stays in Redis (CACHE_TTL_MATRIX_KEY)."""
+    """Seconds the Matrix web key stays in Redis (CACHE_TTL_MATRIX_KEY); 0 disables."""
     return _ttl_from_env("CACHE_TTL_MATRIX_KEY", DEFAULT_MATRIX_KEY_TTL)
 
 
@@ -147,8 +148,12 @@ class Cache:
             return None
 
     def set(self, key: str, value: Any, ttl: int) -> bool:
-        """Store ``value`` as JSON for ``ttl`` seconds; False if it was not stored."""
-        if not self._available():
+        """Store ``value`` as JSON for ``ttl`` seconds; False if it was not stored.
+
+        A ``ttl`` of 0 or less means "do not cache": nothing is sent to Redis (which
+        rejects such an expiry) and no backoff starts.
+        """
+        if ttl <= 0 or not self._available():
             return False
         try:
             self.client.set(

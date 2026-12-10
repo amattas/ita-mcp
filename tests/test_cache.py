@@ -65,6 +65,11 @@ def test_values_round_trip_as_json_with_prefix_and_ttl(
     raw = store.client
     assert raw.get(expected_key) == '{"price":"USD1.00","n":[1,2]}'
     assert 0 < raw.ttl(expected_key) <= 120
+    # A non-positive TTL means "do not store": skipped without a Redis call or backoff.
+    for ttl in (0, -1):
+        assert store.set("other", value, ttl=ttl) is False
+    assert raw.exists(expected_key.replace("thing", "other")) == 0
+    assert store.get("thing") == value
 
 
 @pytest.mark.parametrize(
