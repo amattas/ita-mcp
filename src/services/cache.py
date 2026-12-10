@@ -756,52 +756,89 @@ _loaded = False
 
 
 _LIBPQ_URI_PREFIXES = ("postgresql://", "postgres://")
+# The connection parameters a misread URL can move part of the password into, and
+# that libpq echoes (host) or authenticates with (user, password).
+_COMPARED = ("user", "password", "host")
+_REJECTED = (
+    "DATABASE_URL is read differently by libpq and by URL parsers (an unencoded "
+    "'@', '/', '#', '?' or '%' in the user name, password or a query value), so "
+    "part of the password could end up in the host or another logged value: "
+    "percent-encode those characters ('@' as %40, '/' as %2F, '#' as %23, "
+    "'?' as %3F, '%' as %25); cache disabled"
+)
 
 
-def _libpq_params(url: str | None) -> dict[str, Any]:
-    """DATABASE_URL as libpq reads it; {} when unset or unparsable."""
-    try:
-        return conninfo_to_dict(url) if url else {}
-    except psycopg.Error:
-        return {}  # PostgresBackend reports it (never str(e): it echoes the URL)
+def _secrets_of(url: str | None, libpq: dict[str, Any]) -> list[str]:
+    """What to redact: url_secrets(url) and the password as libpq reads it.
 
-
-def _libpq_misreads_password(url: str) -> bool:
-    """True if libpq could read part of a URI's user or password as something else.
-
-    libpq ends the userinfo at the first "@" before any "/", so an unencoded "@" or
-    "/" in the password moves the rest of it into the host, port, database name or a
-    query option: values that are not secret, so they are logged and echoed in
-    libpq's errors, and a fragment under MIN_REDACTED_LENGTH could not be masked
-    anyway. Such a password always leaves an "@" after the userinfo libpq found, and
-    a well-formed URI has none (one in a query value must be written %40).
-    Key/value strings are not checked: there a password with spaces must be quoted.
+    url_secrets() encodes text, which fails on a surrogate-escaped (non-UTF-8)
+    environment value: then only the whole string is registered.
     """
-    if not url.startswith(_LIBPQ_URI_PREFIXES):
-        return False
-    rest = url.split("://", 1)[1]
+    try:
+        secrets = url_secrets(url)
+    except Exception:
+        secrets = [url] if url else []
+    return [*secrets, str(libpq.get("password") or "")]
+
+
+def _has_stray_at(rest: str) -> bool:
+    """True if an "@" follows the one libpq takes as the end of the userinfo.
+
+    libpq ends the userinfo at the first "@" before any "/". An unencoded "@" or
+    "/" in the password always leaves a further "@" (possibly with the same user,
+    password and host on both readings: a "/" cuts both parsers' authority short
+    and moves the rest into the port and database name).
+    """
     at, slash = rest.find("@"), rest.find("/")
     if at != -1 and (slash == -1 or at < slash):
         rest = rest[at + 1 :]
     return "@" in rest
 
 
-def _url_parsers_agree(url: str, libpq: dict[str, Any]) -> bool:
-    """True unless urllib reads a URI's user or password differently from libpq.
+def _urllib_reading(url: str) -> dict[str, str | None]:
+    """User, password and comma-joined hosts of a URI as urllib splits it.
 
-    url_secrets() registers urllib's reading; describe_database_url() reports
-    libpq's. Where they differ (an unencoded "#" or "?" in the password, for
-    example) the host and database are not logged.
+    Mirrors libpq's precedence: a query parameter overrides the userinfo or
+    netloc value, the last one wins, and "" counts as unset. Raises ValueError
+    for a URL urllib cannot split.
+    """
+    parts = urllib.parse.urlsplit(url)
+    userinfo, at, hostport = parts.netloc.rpartition("@")
+    user, colon, password = userinfo.partition(":")
+    hosts = []
+    for entry in hostport.split(","):
+        bracketed = entry.startswith("[")
+        hosts.append(entry[1:].partition("]")[0] if bracketed else entry.split(":")[0])
+    raw = {
+        "user": user if at else "",
+        "password": password if at and colon else "",
+        "host": ",".join(hosts),
+    }
+    for pair in parts.query.split("&"):
+        key, _, value = pair.partition("=")
+        key = urllib.parse.unquote(key)
+        if key in raw:
+            raw[key] = value
+    return {key: urllib.parse.unquote(value) or None for key, value in raw.items()}
+
+
+def _uri_readings_agree(url: str, libpq: dict[str, Any]) -> bool:
+    """False if libpq could put part of a URI's password where it is not secret.
+
+    Only URI forms are checked (a key/value string has no such delimiters; a
+    password with spaces there must be quoted). The URI is accepted only if no "@"
+    follows libpq's userinfo and urllib reads the same user, password and hosts as
+    libpq, after percent-decoding and with query-supplied values applied.
     """
     if not url.startswith(_LIBPQ_URI_PREFIXES):
         return True
+    if _has_stray_at(url.split("://", 1)[1]):
+        return False
     try:
-        parts = urllib.parse.urlsplit(url)
-        userinfo = (parts.username, parts.password)
+        urllib_reading = _urllib_reading(url)
     except ValueError:
         return False
-    decoded = tuple(None if p is None else urllib.parse.unquote(p) for p in userinfo)
-    return decoded == (libpq.get("user"), libpq.get("password"))
+    return urllib_reading == {key: libpq.get(key) or None for key in _COMPARED}
 
 
 def _warn_if_password_unredactable(password: str | None) -> None:
@@ -816,62 +853,59 @@ def _warn_if_password_unredactable(password: str | None) -> None:
 def get_cache() -> Cache | None:
     """The process-wide cache (None when none is configured or usable), built once.
 
-    Before anything can log them, the DATABASE_URL secrets are registered with log
-    redaction: the URL and its parts as urllib reads them (url_secrets) and the
-    password as libpq reads it. A URI whose password libpq would misread (an
-    unencoded "@" or "/") is never handed to libpq: the cache is disabled. The host
-    and database are logged only when libpq and urllib read the user and password
-    alike. Does not connect: the PostgreSQL pool opens on first use.
+    Never raises. Before anything can log them, the DATABASE_URL secrets are
+    registered with log redaction: the URL and its parts as urllib reads them
+    (url_secrets) and the password as libpq reads it. A DATABASE_URL that libpq
+    cannot parse, or a URI that libpq and urllib read differently (see
+    _uri_readings_agree), is never handed to libpq: one error, no cache. Does not
+    connect: the PostgreSQL pool opens on first use.
     """
     global _cache, _loaded
     with _cache_lock:
         if _loaded:
             return _cache
         _loaded = True
-        database_url = os.getenv("DATABASE_URL")
-        libpq = _libpq_params(database_url)
-        register_secrets(*url_secrets(database_url), libpq.get("password"))
-        misread = database_url is not None and _libpq_misreads_password(database_url)
-        if not misread:
+        database_url = os.getenv("DATABASE_URL") or None
+        libpq: dict[str, Any] = {}
+        rejection: str | None = None
+        if database_url is not None:
+            try:
+                libpq = conninfo_to_dict(database_url)
+            except Exception as e:  # psycopg.Error; UnicodeError for non-UTF-8 text
+                # Never str(e): libpq's message echoes the URL, password included.
+                rejection = (
+                    "DATABASE_URL is not a valid libpq connection string "
+                    f"({type(e).__name__}); cache disabled"
+                )
+            else:
+                if not _uri_readings_agree(database_url, libpq):
+                    rejection = _REJECTED
+        register_secrets(*_secrets_of(database_url, libpq))
+        if rejection is None:
             _warn_if_password_unredactable(libpq.get("password"))
-        disabled_reason_logged = False
+        # Cache.from_env()'s precedence: CACHE_BACKEND=memory ignores DATABASE_URL.
+        memory = os.getenv("CACHE_BACKEND", "").strip().lower() == "memory"
+        if rejection is not None and not memory:
+            logger.error("%s", rejection)
+            _cache = None
+            return _cache
         try:
             _cache = Cache.from_env()
         except Exception as e:
             logger.error("Failed to initialize cache: %s", type(e).__name__)
-            _cache, disabled_reason_logged = None, True
-        if _cache is not None and _cache._backend.name == "postgres" and misread:
-            logger.error(
-                "DATABASE_URL has an unencoded '@' or '/' in its user name or "
-                "password (or an '@' after them), so libpq would read part of the "
-                "password as the host, port, database or an option: percent-encode "
-                "them ('@' as %40, '/' as %2F); cache disabled"
-            )
-            _cache.close()
-            _cache, disabled_reason_logged = None, True
-        elif _cache is not None and not _cache.is_connected():
-            # Unusable from the start (an invalid DATABASE_URL); the backend said why.
-            _cache.close()
-            _cache, disabled_reason_logged = None, True
+            _cache = None
+            return _cache
         if _cache is None:
-            if not disabled_reason_logged:
-                logger.info("Cache disabled (set DATABASE_URL or CACHE_BACKEND=memory)")
-        elif _cache._backend.name != "postgres" or not database_url:
+            logger.info("Cache disabled (set DATABASE_URL or CACHE_BACKEND=memory)")
+        elif _cache._backend.name != "postgres" or database_url is None:
             logger.info("Cache enabled: %s backend", _cache._backend.name)
-        elif _url_parsers_agree(database_url, libpq):
+        else:
             where = describe_database_url(database_url)
             logger.info(
                 "Cache enabled: postgres backend (host %s, database %s)",
                 where["host"],
                 where["dbname"],
             )
-        else:
-            logger.warning(
-                "DATABASE_URL: percent-encode special characters in the user name and "
-                "password (for example '#' as %23, '?' as %3F); URL parsers other "
-                "than libpq's read it differently"
-            )
-            logger.info("Cache enabled: postgres backend")
         return _cache
 
 

@@ -340,104 +340,174 @@ ENCODED = "postgresql://svc:Secr3t%40Passw0rd@db.test:5432/ita_mcp?sslmode=requi
 RAW_AT = "postgresql://svc:Secr3t@Passw0rd@db.test:5432/ita_mcp"
 RAW_SLASH = "postgresql://svc:Secr3t/Passw0rd@db.test:5432/ita_mcp"
 RAW_QUERY = "postgresql://svc:Secr3t?host=Passw0rd/x@db.test:5432/ita_mcp"
+QUERY_AT = "postgresql://db.test:5432?sslmode=require&user=svc&password=Secr3t@Passw0rd"
 RAW_HASH = "postgresql://svc:Secr3t#Passw0rd@db.test:5432/ita_mcp"
 KEYWORDS = "host=db.test dbname=ita_mcp user=svc password=Secr3tPassw0rd"
 SHORT = "host=db.test dbname=ita_mcp user=svc password=pw7"
 MALFORMED = "postgresql://svc:Secr3tPassw0rd@db.test:5432/ita_mcp?foo=bar"
+MALFORMED_AT = "postgresql://svc:Secr3t@Passw0rd@db.test:5432/ita_mcp?foo=bar"
+ESCAPE_NOT_UTF8 = "postgresql://svc:Secr3t%96Passw0rd@db.test:5432/ita_mcp"
+# A DATABASE_URL whose bytes are not UTF-8 reaches Python surrogate-escaped.
+BYTES_NOT_UTF8 = "postgresql://svc:Secr3t\udc96Passw0rd@db.test:5432/ita_mcp"
+PRODUCTION = (
+    "postgresql://ita_mcp:Q7xK2mP9vL4nR8tW3yB6cF1hJ5dG0sZa@10.1.2.3:5432/ita_mcp"
+    "?sslmode=require&application_name=ita-mcp"
+)
+QUERY_CREDENTIALS = (
+    "postgresql://[::1]:5432,db.test:5433/ita_mcp?user=svc&password=Secr3t%40Passw0rd"
+)
+QUERY_HOST = "postgresql:///ita_mcp?host=db.test&user=svc&password=Secr3tPassw0rd"
 HOST_AND_DATABASE = "Cache enabled: postgres backend (host db.test, database ita_mcp)"
+REJECTED = ["percent-encode", "cache disabled"]
+INVALID = ["DATABASE_URL is not a valid libpq connection string"]
 
 
 @pytest.mark.parametrize(
     ("env", "backend", "logged", "echoed", "never"),
     [
-        (
+        pytest.param(
             {},
             None,
             ["Cache disabled (set DATABASE_URL or CACHE_BACKEND=memory)"],
             [],
             [],
+            id="unset",
         ),
-        (
+        pytest.param(
             {"CACHE_BACKEND": "memory"},
             "memory",
             ["Cache enabled: memory backend"],
             [],
             [],
+            id="memory",
         ),
-        (
+        pytest.param(
             {"DATABASE_URL": ENCODED},
             "postgres",
             [HOST_AND_DATABASE],
             [ENCODED, "Secr3t%40Passw0rd", "Secr3t@Passw0rd"],
             ["Secr3t", "Passw0rd"],
+            id="encoded",
         ),
-        # libpq would take "Passw0rd@db.test" as the host: never handed to libpq.
-        (
+        pytest.param(
+            {"DATABASE_URL": PRODUCTION},
+            "postgres",
+            ["Cache enabled: postgres backend (host 10.1.2.3, database ita_mcp)"],
+            [PRODUCTION, "Q7xK2mP9vL4nR8tW3yB6cF1hJ5dG0sZa"],
+            [],
+            id="production-shape",
+        ),
+        # Credentials in the query string are compared like userinfo ones.
+        pytest.param(
+            {"DATABASE_URL": QUERY_CREDENTIALS},
+            "postgres",
+            ["Cache enabled: postgres backend (host ::1,db.test, database ita_mcp)"],
+            [QUERY_CREDENTIALS, "Secr3t%40Passw0rd", "Secr3t@Passw0rd"],
+            ["Secr3t", "Passw0rd"],
+            id="query-credentials-ipv6-multi-host",
+        ),
+        pytest.param(
+            {"DATABASE_URL": QUERY_HOST},
+            "postgres",
+            [HOST_AND_DATABASE],
+            [QUERY_HOST, "Secr3tPassw0rd"],
+            ["Secr3t", "Passw0rd"],
+            id="query-host",
+        ),
+        # Rejected, never handed to libpq: it would read "Passw0rd@db.test" as host...
+        pytest.param(
             {"DATABASE_URL": RAW_AT},
             None,
-            ["percent-encode", "cache disabled"],
+            REJECTED,
             [RAW_AT, "Secr3t@Passw0rd"],
             ["Secr3t", "Passw0rd"],
+            id="raw-at",
         ),
-        # ...or port "Secr3t" and database "Passw0rd@db.test:5432/ita_mcp".
-        (
+        # ...or port "Secr3t" and database "Passw0rd@db.test:5432/ita_mcp"...
+        pytest.param(
             {"DATABASE_URL": RAW_SLASH},
             None,
-            ["percent-encode", "cache disabled"],
+            REJECTED,
             [RAW_SLASH],
             ["Secr3t", "Passw0rd"],
+            id="raw-slash",
         ),
-        # ...or the option host="Passw0rd/x@db.test:5432/ita_mcp".
-        (
+        # ...or the option host="Passw0rd/x@db.test:5432/ita_mcp"...
+        pytest.param(
             {"DATABASE_URL": RAW_QUERY},
             None,
-            ["percent-encode", "cache disabled"],
+            REJECTED,
             [RAW_QUERY],
             ["Secr3t", "Passw0rd"],
+            id="raw-slash-into-query",
         ),
-        # libpq reads it as meant, urllib does not: usable, but host and database
-        # are not logged.
-        (
+        # ...or user "db.test", password "5432?sslmode=...", host "Passw0rd"...
+        pytest.param(
+            {"DATABASE_URL": QUERY_AT},
+            None,
+            REJECTED,
+            [QUERY_AT, "Secr3t@Passw0rd"],
+            ["Secr3t", "Passw0rd"],
+            id="raw-at-in-query-value",
+        ),
+        # ...and urllib would not read libpq's user and password.
+        pytest.param(
             {"DATABASE_URL": RAW_HASH},
-            "postgres",
-            ["percent-encode", "Cache enabled: postgres backend"],
+            None,
+            REJECTED,
             [RAW_HASH, "Secr3t#Passw0rd"],
-            ["Secr3t", "Passw0rd", "(host"],
+            ["Secr3t", "Passw0rd"],
+            id="raw-hash",
         ),
-        (
+        pytest.param(
             {"DATABASE_URL": KEYWORDS},
             "postgres",
             [HOST_AND_DATABASE],
             [KEYWORDS, "Secr3tPassw0rd"],
             ["Secr3t", "Passw0rd"],
+            id="keywords",
         ),
         # Too short for log redaction to mask: warned about, never echoed alone.
-        (
+        pytest.param(
             {"DATABASE_URL": SHORT},
             "postgres",
             ["DATABASE_URL password is under 8 characters", HOST_AND_DATABASE],
             [SHORT],
             ["pw7"],
+            id="short-password",
         ),
-        (
+        pytest.param(
             {"DATABASE_URL": MALFORMED},
             None,
-            ["DATABASE_URL is not a valid libpq connection string"],
+            INVALID,
             [MALFORMED, "Secr3tPassw0rd"],
             ["Secr3t", "Passw0rd"],
+            id="malformed",
         ),
-    ],
-    ids=[
-        "unset",
-        "memory",
-        "encoded",
-        "raw-at",
-        "raw-slash",
-        "raw-slash-into-query",
-        "raw-hash",
-        "keywords",
-        "short-password",
-        "malformed",
+        pytest.param(
+            {"DATABASE_URL": MALFORMED_AT},
+            None,
+            INVALID,
+            [MALFORMED_AT, "Secr3t@Passw0rd"],
+            ["Secr3t", "Passw0rd"],
+            id="malformed-with-stray-at",
+        ),
+        pytest.param(
+            {"DATABASE_URL": ESCAPE_NOT_UTF8},
+            None,
+            INVALID,
+            [ESCAPE_NOT_UTF8],
+            ["Secr3t", "Passw0rd"],
+            id="escape-not-utf8",
+        ),
+        pytest.param(
+            {"DATABASE_URL": BYTES_NOT_UTF8},
+            None,
+            INVALID,
+            [BYTES_NOT_UTF8],
+            ["Secr3t", "Passw0rd"],
+            id="bytes-not-utf8",
+        ),
     ],
 )
 def test_process_cache_is_built_once_and_never_logs_the_password(
@@ -452,7 +522,7 @@ def test_process_cache_is_built_once_and_never_logs_the_password(
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     caplog.set_level(logging.INFO)
-    built = cache_module.get_cache()  # must not attempt a connection
+    built = cache_module.get_cache()  # must not raise or attempt a connection
     assert cache_module.get_cache() is built  # built once per process
     if backend is None:
         assert built is None
@@ -462,6 +532,7 @@ def test_process_cache_is_built_once_and_never_logs_the_password(
     for line in logged:
         assert line in caplog.text
     assert ("Cache enabled" in caplog.text) is (backend is not None)
+    assert len([r for r in caplog.records if r.levelno >= logging.ERROR]) <= 1
     assert ("password is under" in caplog.text) is (
         "pw7" in env.get("DATABASE_URL", "")
     )
