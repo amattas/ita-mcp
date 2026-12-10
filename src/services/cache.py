@@ -25,12 +25,18 @@ import logging
 import os
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from typing import Any
 
 import redis
 
-from ..log_redaction import register_secrets, safe_url, url_secrets
+from ..log_redaction import (
+    MIN_REDACTED_LENGTH,
+    register_secrets,
+    safe_url,
+    url_secrets,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +125,14 @@ class Cache:
                 type(exc).__name__,
             )
             return None
+        password = urllib.parse.urlsplit(url).password
+        if password and len(urllib.parse.unquote(password)) < MIN_REDACTED_LENGTH:
+            logger.warning(
+                "REDIS_URL password is under %d characters, so log redaction cannot "
+                "mask it. Use a long random password (for example: openssl rand "
+                "-hex 24).",
+                MIN_REDACTED_LENGTH,
+            )
         prefix = os.getenv("CACHE_KEY_PREFIX") or DEFAULT_KEY_PREFIX
         logger.info("Redis cache enabled at %s", safe_url(url))
         return cls(client, prefix)

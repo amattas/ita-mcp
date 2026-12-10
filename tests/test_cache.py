@@ -22,8 +22,10 @@ from tests.conftest import REDIS_PASSWORD
             True,
             "redis://redis.test:6379",
         ),
+        # Too short for log redaction to mask: warned about, never echoed.
+        ("redis://:pw7@redis.test:6379/0", True, "REDIS_URL password is under 8"),
     ],
-    ids=["unset", "empty", "invalid", "valid"],
+    ids=["unset", "empty", "invalid", "valid", "short-password"],
 )
 def test_cache_is_built_only_from_a_valid_redis_url(
     monkeypatch: pytest.MonkeyPatch,
@@ -40,7 +42,9 @@ def test_cache_is_built_only_from_a_valid_redis_url(
     assert cache.get_cache() is built  # built once per process
     if logged:
         assert logged in caplog.text
+    assert ("password is under" in caplog.text) is (url is not None and "pw7" in url)
     assert REDIS_PASSWORD not in caplog.text
+    assert "pw7" not in caplog.text
 
 
 @pytest.mark.parametrize(
