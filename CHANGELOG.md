@@ -15,11 +15,14 @@
 - `docker-compose.yml` drops the `redis` service and `REDIS_PASSWORD`; it passes
   `DATABASE_URL` and `CACHE_BACKEND` through. The `redis` dependency is replaced by
   `psycopg[binary,pool]`.
-- Percent-encode special characters in the `DATABASE_URL` user name and password. An
-  unencoded `@` or `/` there would make libpq read part of the password as the host or
-  database, so the server logs an error and disables the cache; other unencoded
-  characters log a warning, and the startup line then omits the host and database.
-  The password is redacted from logs as libpq reads it and as URL parsers read it.
+- Percent-encode special characters in the `DATABASE_URL` user name, password and
+  query values. A URL that libpq and URL parsers read differently (user name, password
+  or hosts), or with an `@` after the one ending the user name and password (an
+  unencoded `@` in a query value included), could put part of the password in the host
+  or another logged value: the server logs one error and disables the cache without
+  connecting. So does a string libpq cannot parse, including a `%` escape that is not
+  UTF-8 (this no longer stops the server). The password is redacted from logs as
+  libpq reads it and as URL parsers read it.
 - The coverage floor is lowered from 89% to 86%: the copied cache module carries fleet
   API that ita-mcp does not call (statistics, `cache_aside` invalidation), which is
   not tested here, and its PostgreSQL paths run only when `TEST_DATABASE_URL` points

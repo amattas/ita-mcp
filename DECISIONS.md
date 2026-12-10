@@ -23,12 +23,13 @@ Project-specific decisions, newest first. Treat each as final unless superseded 
   process-wide `get_cache()`, which registers the `DATABASE_URL` secrets with log
   redaction (the URL parts as urllib reads them and the password as libpq reads it),
   keeps the warning for a password too short to redact, and logs the backend (database
-  host and name only, and only when libpq and urllib read the user and password
-  alike). A URI that libpq would misread (an unencoded `@` or `/` in the password puts
-  part of it in the host, port, database or an option) is never handed to libpq: the
-  cache is disabled with an error asking for percent-encoding. A `DATABASE_URL` libpq
-  cannot parse also leaves `get_cache()` returning None. ita-mcp still has no cache
-  tools.
+  host and name only). Fail closed: a URI is used only if libpq and urllib read the
+  same user, password and hosts from it (percent-decoded, `user`/`password`/`host`
+  query parameters applied, last one wins) and no `@` follows libpq's userinfo (so an
+  unencoded `@` in a query value is rejected too); otherwise, and for any string libpq
+  cannot parse, `get_cache()` logs one error, returns None and never raises, and the
+  URL never reaches a pool. Key/value strings are not compared. ita-mcp still has no
+  cache tools.
 - Supersedes "Optional Redis cache, nothing on disk" below.
 
 ## 2026-12-09: MCP server only; the CLI, El Al and the extension are removed

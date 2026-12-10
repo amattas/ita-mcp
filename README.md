@@ -63,7 +63,7 @@ in front of it and point an MCP client at the authenticated URL described in
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `DATABASE_URL` | No | unset | PostgreSQL URL of the response cache, e.g. `postgresql://ita_mcp:<password>@<host>:5432/ita_mcp?sslmode=require`. Unset (and no `CACHE_BACKEND`): no caching. Percent-encode special characters in the user name and password (`@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F`, `%` as `%25`); an unencoded `@` or `/` there disables the cache. The URL and password are redacted from every log record; a password under 8 characters cannot be (startup warns) |
+| `DATABASE_URL` | No | unset | PostgreSQL URL of the response cache, e.g. `postgresql://ita_mcp:<password>@<host>:5432/ita_mcp?sslmode=require`. Unset (and no `CACHE_BACKEND`): no caching. Percent-encode special characters in the user name, password and query values (`@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F`, `%` as `%25`, `[`/`]` as `%5B`/`%5D`): a URL that libpq and URL parsers read differently, or with an `@` after the one ending the user name and password (an unencoded `@` in a query value included), disables the cache with one error, as does a string libpq cannot parse. The URL and password are redacted from every log record; a password under 8 characters cannot be (startup warns) |
 | `CACHE_BACKEND` | No | unset | `memory` for a process-local cache (local development); takes precedence over `DATABASE_URL` |
 | `CACHE_TTL_SEARCH` | No | `3600` | Seconds an identical Matrix search is answered from the cache; `0` disables response caching |
 | `CACHE_TTL_MATRIX_KEY` | No | `2592000` (30 days) | Seconds the Matrix public web key is kept in the cache; `0` keeps it out of the cache |
