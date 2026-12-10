@@ -89,9 +89,13 @@ class RegressionTests(unittest.TestCase):
         }
         for public, wire in cases.items():
             with self.subTest(sort=public):
-                self.assertEqual(build_search_body(slices, sorts=public)["inputs"]["sorts"], wire)
+                self.assertEqual(
+                    build_search_body(slices, sorts=public)["inputs"]["sorts"], wire
+                )
                 client = RecordingPostClient()
-                client.detail({"solutionSet": "set", "session": "s"}, "sol", slices, sorts=public)
+                client.detail(
+                    {"solutionSet": "set", "session": "s"}, "sol", slices, sorts=public
+                )
                 self.assertEqual(client.body["inputs"]["sorts"], wire)
 
         with self.assertRaises(ValueError) as ctx:
@@ -140,13 +144,25 @@ class RegressionTests(unittest.TestCase):
                 with (
                     mock.patch.object(MatrixClient, "search", return_value=raw),
                     mock.patch.object(
-                        MatrixClient, "detail", return_value={"bookingDetails": {"ok": True}}
+                        MatrixClient,
+                        "detail",
+                        return_value={"bookingDetails": {"ok": True}},
                     ),
                 ):
                     result = runner.invoke(
                         app,
-                        ["search", "TLV", "SFO", "2026-05-18", "--sort", sort,
-                         "--detail", "1", "--output", "json"],
+                        [
+                            "search",
+                            "TLV",
+                            "SFO",
+                            "2026-05-18",
+                            "--sort",
+                            sort,
+                            "--detail",
+                            "1",
+                            "--output",
+                            "json",
+                        ],
                     )
                 self.assertEqual(result.exit_code, 0, result.output)
                 data = json.loads(result.output)
@@ -213,7 +229,9 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("not one of", result.output)
 
     def test_invalid_sort_is_rejected_before_network_call(self) -> None:
-        result = runner.invoke(app, ["search", "TLV", "SFO", "2026-05-18", "--sort", "bogus"])
+        result = runner.invoke(
+            app, ["search", "TLV", "SFO", "2026-05-18", "--sort", "bogus"]
+        )
 
         self.assertEqual(result.exit_code, 2)
         self.assertIn("Invalid value", result.output)
@@ -224,11 +242,22 @@ class RegressionTests(unittest.TestCase):
         # Regression: previously rejected because Apr 1 + 7 days = May 8 > end.
         # New semantics: [start, end] is the depart window, return extends freely.
         # 3 depart dates × 1 duration = 3 candidates.
-        with mock.patch.object(MatrixClient, "search", return_value={"solutionList": {"solutions": []}}):
+        with mock.patch.object(
+            MatrixClient, "search", return_value={"solutionList": {"solutions": []}}
+        ):
             result = runner.invoke(
                 app,
-                ["flex", "TLV", "SFO", "2026-05-01", "2026-05-03",
-                 "--duration", "7", "--output", "json"],
+                [
+                    "flex",
+                    "TLV",
+                    "SFO",
+                    "2026-05-01",
+                    "2026-05-03",
+                    "--duration",
+                    "7",
+                    "--output",
+                    "json",
+                ],
             )
 
         self.assertEqual(result.exit_code, 0, result.output)
@@ -236,12 +265,24 @@ class RegressionTests(unittest.TestCase):
 
     def test_flex_rectangular_sweep_with_ret_window(self) -> None:
         # 2 depart × 3 return = 6 candidates.
-        with mock.patch.object(MatrixClient, "search", return_value={"solutionList": {"solutions": []}}):
+        with mock.patch.object(
+            MatrixClient, "search", return_value={"solutionList": {"solutions": []}}
+        ):
             result = runner.invoke(
                 app,
-                ["flex", "TLV", "SFO", "2026-05-01", "2026-05-02",
-                 "--ret-start", "2026-05-15", "--ret-end", "2026-05-17",
-                 "--output", "json"],
+                [
+                    "flex",
+                    "TLV",
+                    "SFO",
+                    "2026-05-01",
+                    "2026-05-02",
+                    "--ret-start",
+                    "2026-05-15",
+                    "--ret-end",
+                    "2026-05-17",
+                    "--output",
+                    "json",
+                ],
             )
 
         self.assertEqual(result.exit_code, 0, result.output)
@@ -250,12 +291,26 @@ class RegressionTests(unittest.TestCase):
     def test_flex_rectangular_sweep_filters_by_stay(self) -> None:
         # 2 depart × 3 return = 6 raw, but --stay 14 keeps only depart+14 == return:
         # (2026-05-01, 2026-05-15) and (2026-05-02, 2026-05-16).
-        with mock.patch.object(MatrixClient, "search", return_value={"solutionList": {"solutions": []}}):
+        with mock.patch.object(
+            MatrixClient, "search", return_value={"solutionList": {"solutions": []}}
+        ):
             result = runner.invoke(
                 app,
-                ["flex", "TLV", "SFO", "2026-05-01", "2026-05-02",
-                 "--ret-start", "2026-05-15", "--ret-end", "2026-05-17",
-                 "--stay", "14", "--output", "json"],
+                [
+                    "flex",
+                    "TLV",
+                    "SFO",
+                    "2026-05-01",
+                    "2026-05-02",
+                    "--ret-start",
+                    "2026-05-15",
+                    "--ret-end",
+                    "2026-05-17",
+                    "--stay",
+                    "14",
+                    "--output",
+                    "json",
+                ],
             )
 
         self.assertEqual(result.exit_code, 0, result.output)
@@ -264,13 +319,21 @@ class RegressionTests(unittest.TestCase):
     def test_flex_ret_window_requires_both_endpoints(self) -> None:
         result = runner.invoke(
             app,
-            ["flex", "TLV", "SFO", "2026-05-01", "2026-05-03",
-             "--ret-start", "2026-05-15"],
+            [
+                "flex",
+                "TLV",
+                "SFO",
+                "2026-05-01",
+                "2026-05-03",
+                "--ret-start",
+                "2026-05-15",
+            ],
         )
         self.assertNotEqual(result.exit_code, 0)
         # CI renders the typer error ANSI-colored and line-wrapped at a narrow
         # terminal width, which splits the flag text mid-token; normalize
         # (strip ANSI, collapse whitespace) before matching so it's robust.
         import re as _re
+
         normalized = _re.sub(r"\s+", " ", _re.sub(r"\x1b\[[0-9;]*m", "", result.output))
         self.assertIn("--ret-start and --ret-end must be used together", normalized)

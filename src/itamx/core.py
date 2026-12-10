@@ -112,13 +112,19 @@ class FlightSearchParams(PassengerCounts):
     )
     airlines: list[str] | None = Field(None, description="Airline IATA codes or names")
     via: str | None = Field(None, description="Transit airport for both directions")
-    outbound_time: str | None = Field(None, description="Outbound time window, e.g. '6-12'")
-    return_time: str | None = Field(None, description="Return time window, e.g. '18-24'")
+    outbound_time: str | None = Field(
+        None, description="Outbound time window, e.g. '6-12'"
+    )
+    return_time: str | None = Field(
+        None, description="Return time window, e.g. '18-24'"
+    )
     outbound_routing: str | None = Field(
-        None, description="Raw Matrix routing for the outbound slice; replaces airlines/via"
+        None,
+        description="Raw Matrix routing for the outbound slice; replaces airlines/via",
     )
     return_routing: str | None = Field(
-        None, description="Raw Matrix routing for the return slice; replaces airlines/via"
+        None,
+        description="Raw Matrix routing for the return slice; replaces airlines/via",
     )
     booking_codes: list[str] | None = Field(
         None,
@@ -126,7 +132,9 @@ class FlightSearchParams(PassengerCounts):
         "e.g. ['Y'] for full-fare economy",
     )
     flex_days: int = Field(0, ge=0, le=7, description="Date flexibility on each side")
-    max_duration_hours: int | None = Field(None, ge=1, description=MAX_DURATION_DESCRIPTION)
+    max_duration_hours: int | None = Field(
+        None, ge=1, description=MAX_DURATION_DESCRIPTION
+    )
     currency: str | None = Field(None, description=CURRENCY_DESCRIPTION)
     sales_city: str | None = Field(None, description=SALES_CITY_DESCRIPTION)
     sort: str = Field("price", description=SORT_DESCRIPTION)
@@ -159,7 +167,9 @@ class DateSearchParams(PassengerCounts):
         le=60,
         description="Round-trip stay length; 0 means one-way",
     )
-    departure_weekdays: list[str] | None = Field(None, description="Optional weekday filters")
+    departure_weekdays: list[str] | None = Field(
+        None, description="Optional weekday filters"
+    )
     cabin: str = Field("COACH", description="COACH, PREMIUM_COACH, BUSINESS, or FIRST")
     max_stops: int | None = Field(None, ge=0)
     airlines: list[str] | None = None
@@ -176,8 +186,12 @@ class DateSearchParams(PassengerCounts):
 class MultiCityLeg(BaseModel):
     """One leg of a multi-city itinerary."""
 
-    origin: str = Field(description="IATA airport or city code(s) departed from, e.g. 'JFK'")
-    destination: str = Field(description="IATA airport or city code(s) arrived at, e.g. 'LHR'")
+    origin: str = Field(
+        description="IATA airport or city code(s) departed from, e.g. 'JFK'"
+    )
+    destination: str = Field(
+        description="IATA airport or city code(s) arrived at, e.g. 'LHR'"
+    )
     date: str = Field(description="Departure date, YYYY-MM-DD, e.g. '2027-03-14'")
 
 
@@ -208,7 +222,9 @@ class LookupParams(BaseModel):
 class AirlineLookupParams(BaseModel):
     """Parameters for airline code/name lookup."""
 
-    query: str | None = Field(None, description="Carrier name, IATA code, ICAO code, or callsign")
+    query: str | None = Field(
+        None, description="Carrier name, IATA code, ICAO code, or callsign"
+    )
     limit: int = Field(25, ge=1, le=2000)
 
 
@@ -263,7 +279,9 @@ def serialize_solution(solution: Solution) -> dict[str, Any]:
         "price": solution.displayTotal,
         "price_value": price_float(solution.displayTotal),
         "carriers": [carrier.code for carrier in solution.itinerary.carriers],
-        "duration_minutes": sum(slice_.duration for slice_ in solution.itinerary.slices),
+        "duration_minutes": sum(
+            slice_.duration for slice_ in solution.itinerary.slices
+        ),
         "slices": slices,
     }
 
@@ -274,10 +292,14 @@ def _solution_sort_key(solution: Solution, sort: str) -> tuple[bool, float | str
     if sort == "duration":
         return (False, sum(slice_.duration for slice_ in solution.itinerary.slices))
     if sort == "departureTime":
-        departure = solution.itinerary.slices[0].departure if solution.itinerary.slices else ""
+        departure = (
+            solution.itinerary.slices[0].departure if solution.itinerary.slices else ""
+        )
         return (not bool(departure), departure)
     if sort == "arrivalTime":
-        arrival = solution.itinerary.slices[-1].arrival if solution.itinerary.slices else ""
+        arrival = (
+            solution.itinerary.slices[-1].arrival if solution.itinerary.slices else ""
+        )
         return (not bool(arrival), arrival)
     price = price_float(solution.displayTotal)
     return (price is None, price if price is not None else float("inf"))
@@ -357,7 +379,8 @@ def _flight_request_parts(
         flex=params.flex_days,
         # Raw routing replaces the airlines/via routing for its slice, as the
         # CLI's --out-routing/--ret-routing do; blank raw routing is none.
-        outbound_routing=raw_routing(params.outbound_routing, "outbound_routing") or routing,
+        outbound_routing=raw_routing(params.outbound_routing, "outbound_routing")
+        or routing,
         return_routing=raw_routing(params.return_routing, "return_routing") or routing,
         outbound_command=command,
         return_command=command,
@@ -392,7 +415,9 @@ def execute_flight_search(
 
         parsed, solutions = sorted_solutions(raw, sort=params.sort)
         solutions = filter_by_max_duration(solutions, params.max_duration_hours)
-        serialized = [serialize_solution(solution) for solution in solutions[: params.limit]]
+        serialized = [
+            serialize_solution(solution) for solution in solutions[: params.limit]
+        ]
         return {
             "success": True,
             "trip_type": "ROUND_TRIP" if params.return_date else "ONE_WAY",
@@ -442,10 +467,16 @@ def serialize_booking_detail(
                     "arrival": segment.get("arrival"),
                     "duration_minutes": segment.get("duration"),
                     "booking_codes": [
-                        info.get("bookingCode") for info in booking_infos if info.get("bookingCode")
+                        info.get("bookingCode")
+                        for info in booking_infos
+                        if info.get("bookingCode")
                     ],
                     "cabins": sorted(
-                        {info.get("cabin") for info in booking_infos if info.get("cabin")}
+                        {
+                            info.get("cabin")
+                            for info in booking_infos
+                            if info.get("cabin")
+                        }
                     ),
                     "aircraft": _aircraft_for_segment(segment),
                 }
@@ -453,7 +484,9 @@ def serialize_booking_detail(
 
         duration = slice_.get("duration")
         if not duration:
-            duration = sum(segment.get("duration", 0) for segment in slice_.get("segments", []))
+            duration = sum(
+                segment.get("duration", 0) for segment in slice_.get("segments", [])
+            )
             if not duration and index < len(fallback_slices):
                 duration = fallback_slices[index].get("duration")
 
@@ -503,7 +536,9 @@ def execute_flight_detail(
             "rank": params.rank,
             "solution": serialize_solution(target),
             "detail": {
-                "slices": serialize_booking_detail(booking, fallback_solution=target_raw),
+                "slices": serialize_booking_detail(
+                    booking, fallback_solution=target_raw
+                ),
                 "raw_available": bool(booking),
             },
         }
@@ -540,7 +575,11 @@ def _best_for_date(
     """
     if time.monotonic() >= deadline:
         return _DEADLINE_SKIPPED
-    return_date = depart + dt.timedelta(days=params.duration_days) if params.duration_days else None
+    return_date = (
+        depart + dt.timedelta(days=params.duration_days)
+        if params.duration_days
+        else None
+    )
     slices = build_trip_slices(
         origin=params.source.upper(),
         destination=params.destination.upper(),
@@ -603,7 +642,9 @@ def execute_date_search(
                 dates.append(current)
             current += dt.timedelta(days=1)
         if not dates:
-            raise ValueError("No candidate dates match the requested range and weekdays")
+            raise ValueError(
+                "No candidate dates match the requested range and weekdays"
+            )
 
         routing = build_routing(params.airlines, params.via)
         # Validate once, before any worker or client exists.
@@ -642,7 +683,9 @@ def execute_date_search(
                 ): depart
                 for depart in dates
             }
-            done, not_done = wait(futures, timeout=max(0.0, deadline - time.monotonic()))
+            done, not_done = wait(
+                futures, timeout=max(0.0, deadline - time.monotonic())
+            )
         finally:
             # Never block on stragglers: cancel queued dates and return now.
             executor.shutdown(wait=False, cancel_futures=True)
@@ -679,7 +722,9 @@ def execute_date_search(
         results.sort(
             key=lambda item: (
                 item["price_value"] is None,
-                item["price_value"] if item["price_value"] is not None else float("inf"),
+                item["price_value"]
+                if item["price_value"] is not None
+                else float("inf"),
                 item["depart_date"],
             )
         )
@@ -737,7 +782,9 @@ def execute_multi_city_search(
             raw = _search_with_client(client, slices, pax, options)
 
         parsed, solutions = sorted_solutions(raw, sort=sort)
-        serialized = [serialize_solution(solution) for solution in solutions[: params.limit]]
+        serialized = [
+            serialize_solution(solution) for solution in solutions[: params.limit]
+        ]
         return {
             "success": True,
             "trip_type": "MULTI_CITY",

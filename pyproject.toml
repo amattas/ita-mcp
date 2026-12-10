@@ -6,6 +6,9 @@ readme = "README.md"
 authors = [
     { name = "YogevKr", email = "yogev@sawmills.ai" }
 ]
+maintainers = [
+    { name = "Anthony Mattas" }
+]
 license = "MIT"
 keywords = ["flights", "ita-matrix", "airfare", "mcp", "travel", "cli"]
 requires-python = ">=3.12"
@@ -41,6 +44,18 @@ all = [
 browser = [
     "playwright>=1.60",
 ]
+# Fleet CI installs `pip install -e ".[dev]"` (mattas-net/.github python-ci); the
+# tests exercise the MCP server, so the dev extra pulls in the mcp extra.
+dev = [
+    "itamx[mcp]",
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.2",
+    "mypy==2.4.0",
+    "bandit==1.9.4",
+    # tests/docs/test_publish_versioned_docs.py (canonical fleet copy) imports yaml
+    "pyyaml==6.0.3",
+]
 
 [project.scripts]
 itamx = "itamx.cli:app"
@@ -48,24 +63,30 @@ itamx-mcp = "itamx.mcp._entry:run"
 itamx-mcp-http = "itamx.mcp._entry:run_http"
 
 [project.urls]
-Homepage = "https://github.com/YogevKr/itamx"
-Repository = "https://github.com/YogevKr/itamx"
-Issues = "https://github.com/YogevKr/itamx/issues"
+Homepage = "https://github.com/amattas/ita-mcp"
+Repository = "https://github.com/amattas/ita-mcp"
+Issues = "https://github.com/amattas/ita-mcp/issues"
+Upstream = "https://github.com/YogevKr/itamx"
 
 [build-system]
 requires = ["uv_build>=0.10.2,<0.11.0"]
 build-backend = "uv_build"
 
-[tool.ruff]
-line-length = 100
-target-version = "py312"
-
-[dependency-groups]
-dev = [
-    "ruff>=0.15.12",
-    "pytest>=8",
-]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "--strict-markers --cov --cov-report=term-missing:skip-covered"
+
+[tool.coverage.run]
+source = ["itamx"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 0
+# A bare `...` statement line (stub bodies), not every line containing "...".
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "^\\s*\\.\\.\\.\\s*$"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = true
+warn_unreachable = true

@@ -67,11 +67,15 @@ err_console = Console(stderr=True)
 
 
 def _log_airline_resolved(raw: str, resolved: str) -> None:
-    err_console.print(f"[dim]  {raw!r} → {resolved} ({airline_db.by_iata(resolved)['name']})[/dim]")
+    err_console.print(
+        f"[dim]  {raw!r} → {resolved} ({airline_db.by_iata(resolved)['name']})[/dim]"
+    )
 
 
 def _log_airline_unresolved(raw: str) -> None:
-    err_console.print(f"[yellow]  {raw!r}: no unique airline match — passing through as-is[/yellow]")
+    err_console.print(
+        f"[yellow]  {raw!r}: no unique airline match — passing through as-is[/yellow]"
+    )
 
 
 def _build_cli_routing(
@@ -121,11 +125,16 @@ def _diagnose_empty_search(
     try:
         with MatrixClient() as client:
             base_slices = build_trip_slices(
-                origin=origin, destination=destination,
-                depart=depart, ret=ret, uppercase_codes=True,
+                origin=origin,
+                destination=destination,
+                depart=depart,
+                ret=ret,
+                uppercase_codes=True,
             )
             base = client.search(
-                slices=base_slices, cabin="COACH", page_size=5,
+                slices=base_slices,
+                cabin="COACH",
+                page_size=5,
                 summarizers=["solutionList"],
             )
             base_count = len(base.get("solutionList", {}).get("solutions", []))
@@ -178,9 +187,7 @@ def _diagnose_empty_search(
             f"--out-cmd {out_cmd!r}: command-line filter may be excluding all options"
         )
     if out_time:
-        likely.append(
-            f"--out-time {out_time}: time window may be too narrow"
-        )
+        likely.append(f"--out-time {out_time}: time window may be too narrow")
     if likely:
         hints.append("Filters most likely killing the search:")
         hints.extend(f"  • {h}" for h in likely)
@@ -261,12 +268,18 @@ def _verify_cabin_long_haul(
             return {}
         try:
             detail = client.detail(
-                base_resp, sid, slices_for_detail, cabin=cabin, pax=pax,
+                base_resp,
+                sid,
+                slices_for_detail,
+                cabin=cabin,
+                pax=pax,
             )
         except Exception:
             return {}
         per_slice: dict[int, set[str]] = {}
-        booking_slices = detail.get("bookingDetails", {}).get("itinerary", {}).get("slices", [])
+        booking_slices = (
+            detail.get("bookingDetails", {}).get("itinerary", {}).get("slices", [])
+        )
         for i, b_slice in enumerate(booking_slices):
             segs = b_slice.get("segments") or []
             if not segs:
@@ -297,7 +310,9 @@ def _verify_cabin_long_haul(
 
 @app.command("mcp-config")
 def mcp_config(
-    name: Annotated[str, typer.Option("--name", help="MCP server name in the client config")] = "itamx",
+    name: Annotated[
+        str, typer.Option("--name", help="MCP server name in the client config")
+    ] = "itamx",
     command: Annotated[
         str | None,
         typer.Option("--command", help="Override the itamx-mcp executable path"),
@@ -305,7 +320,11 @@ def mcp_config(
 ) -> None:
     """Print a Claude Desktop compatible MCP server configuration."""
     executable = command or shutil.which("itamx-mcp") or "itamx-mcp"
-    print(json_module.dumps({"mcpServers": {name: {"command": executable, "args": []}}}, indent=2))
+    print(
+        json_module.dumps(
+            {"mcpServers": {name: {"command": executable, "args": []}}}, indent=2
+        )
+    )
 
 
 @app.command()
@@ -324,7 +343,8 @@ def search(
     max_stops: Annotated[
         int | None,
         typer.Option(
-            "--max-stops", "-s",
+            "--max-stops",
+            "-s",
             help="0 = nonstop only relative to route minimum; 1 = up to 1 extra stop; etc.",
             min=0,
         ),
@@ -342,7 +362,7 @@ def search(
         typer.Option(
             "--via",
             help="Route through this airport in BOTH directions. "
-                 "Set --via-back separately for asymmetric routing.",
+            "Set --via-back separately for asymmetric routing.",
         ),
     ] = None,
     via_back: Annotated[
@@ -352,7 +372,8 @@ def search(
     airlines: Annotated[
         str | None,
         typer.Option(
-            "--airlines", "-a",
+            "--airlines",
+            "-a",
             help="Comma-separated airline IATA codes or names to restrict to",
         ),
     ] = None,
@@ -365,18 +386,22 @@ def search(
     ] = None,
     out_routing: Annotated[
         str | None,
-        typer.Option("--out-routing", help="Raw outbound routeLanguage (overrides --via)"),
+        typer.Option(
+            "--out-routing", help="Raw outbound routeLanguage (overrides --via)"
+        ),
     ] = None,
     ret_routing: Annotated[
         str | None,
-        typer.Option("--ret-routing", help="Raw return routeLanguage (overrides --via-back)"),
+        typer.Option(
+            "--ret-routing", help="Raw return routeLanguage (overrides --via-back)"
+        ),
     ] = None,
     out_cmd: Annotated[
         str | None,
         typer.Option(
             "--out-cmd",
             help="Raw outbound commandLine (e.g. 'f AIRLINE+ bc=S|M'). "
-                 "Combined with --airlines/--rbd if both provided.",
+            "Combined with --airlines/--rbd if both provided.",
         ),
     ] = None,
     ret_cmd: Annotated[
@@ -386,7 +411,9 @@ def search(
     # Time windows & date flex
     out_time: Annotated[
         str | None,
-        typer.Option("--out-time", help="Outbound time window(s), e.g. '6-12' or '0-6,18-23'"),
+        typer.Option(
+            "--out-time", help="Outbound time window(s), e.g. '6-12' or '0-6,18-23'"
+        ),
     ] = None,
     ret_time: Annotated[
         str | None,
@@ -397,7 +424,8 @@ def search(
         typer.Option(
             "--flex",
             help="Search ± N days around each date (Matrix dateModifier).",
-            min=0, max=7,
+            min=0,
+            max=7,
         ),
     ] = 0,
     # Output
@@ -411,9 +439,11 @@ def search(
     detail: Annotated[
         int,
         typer.Option(
-            "--detail", "-d",
+            "--detail",
+            "-d",
             help="Fetch fare-class detail for the top N solutions (1 extra round-trip per).",
-            min=0, max=20,
+            min=0,
+            max=20,
         ),
     ] = 0,
     currency: Annotated[
@@ -429,7 +459,9 @@ def search(
     ] = None,
     sort: Annotated[
         SortOrder,
-        typer.Option("--sort", help="Result order (default and price are cheapest first)"),
+        typer.Option(
+            "--sort", help="Result order (default and price are cheapest first)"
+        ),
     ] = SortOrder.default,
     max_duration: Annotated[
         int | None,
@@ -444,7 +476,7 @@ def search(
         typer.Option(
             "--scan-cabins",
             help="Also probe Premium Economy and Business cabins; tag each row with "
-                 "Y/W/J availability per outbound flight. ~3× slower (2 extra searches).",
+            "Y/W/J availability per outbound flight. ~3× slower (2 extra searches).",
         ),
     ] = False,
     flight: Annotated[
@@ -452,7 +484,7 @@ def search(
         typer.Option(
             "--flight",
             help="Restrict results to itineraries containing these flight numbers "
-                 "(comma-separated, e.g. LY5 or LY5,LY10). Post-filter, AND across the list.",
+            "(comma-separated, e.g. LY5 or LY5,LY10). Post-filter, AND across the list.",
         ),
     ] = None,
     aircraft: Annotated[
@@ -460,8 +492,8 @@ def search(
         typer.Option(
             "--aircraft",
             help="Restrict results to itineraries that use any of these aircraft "
-                 "(comma-separated substrings, case-insensitive — e.g. '787-9' or "
-                 "'787,A350'). Triggers detail lookups on top results.",
+            "(comma-separated substrings, case-insensitive — e.g. '787-9' or "
+            "'787,A350'). Triggers detail lookups on top results.",
         ),
     ] = None,
 ) -> None:
@@ -558,7 +590,9 @@ def search(
                     try:
                         cabin_responses[label] = fut.result()
                     except Exception as e:
-                        err_console.print(f"[yellow]  {label} scan failed: {e}[/yellow]")
+                        err_console.print(
+                            f"[yellow]  {label} scan failed: {e}[/yellow]"
+                        )
 
             # Verify each W/J response by per-segment detail check
             for label, target_cabin in (("W", "PREMIUM_COACH"), ("J", "BUSINESS")):
@@ -566,7 +600,11 @@ def search(
                 if resp_for_cabin is None:
                     continue
                 cabin_avail[label] = _verify_cabin_long_haul(
-                    client, resp_for_cabin, target_cabin, slices, pax=pax,
+                    client,
+                    resp_for_cabin,
+                    target_cabin,
+                    slices,
+                    pax=pax,
                 )
 
         details_by_id: dict[str, dict] = {}
@@ -605,8 +643,10 @@ def search(
     # requested flight numbers. Comma-list, AND semantics (all must appear).
     if flight:
         wanted = {f.strip().upper() for f in flight.split(",") if f.strip()}
+
         def _flights_in(sol) -> set[str]:
             return {f for sl in sol.itinerary.slices for f in (sl.flights or [])}
+
         solutions = [s for s in solutions if wanted.issubset(_flights_in(s))]
         if not solutions:
             err_console.print(
@@ -621,6 +661,7 @@ def search(
         if not patterns:
             pass
         else:
+
             def _aircraft_in(sol_id: str) -> set[str]:
                 bd = details_by_id.get(sol_id) or {}
                 if "error" in bd:
@@ -661,7 +702,8 @@ def search(
         out = {
             "solutions": [s.model_dump(mode="json") for s in solutions],
             "carrierStopMatrix": parsed.carrierStopMatrix.model_dump(mode="json")
-                if parsed.carrierStopMatrix else None,
+            if parsed.carrierStopMatrix
+            else None,
             "details": {sid: d for sid, d in details_by_id.items()} or None,
         }
         print(json_module.dumps(out, indent=2, default=str))
@@ -669,8 +711,19 @@ def search(
 
     if output == SearchOutput.csv:
         writer = csv_module.writer(sys.stdout)
-        header = ["price", "carriers", "out_dep", "out_route", "out_flights", "out_dur_min",
-                  "ret_dep", "ret_route", "ret_flights", "ret_dur_min", "total_dur_min"]
+        header = [
+            "price",
+            "carriers",
+            "out_dep",
+            "out_route",
+            "out_flights",
+            "out_dur_min",
+            "ret_dep",
+            "ret_route",
+            "ret_flights",
+            "ret_dur_min",
+            "total_dur_min",
+        ]
         if details_by_id:
             header.append("rbd")
         writer.writerow(header)
@@ -719,11 +772,18 @@ def search(
         # Run diagnostic probes only for text output (would clutter json/csv)
         if output == SearchOutput.text:
             for h in _diagnose_empty_search(
-                origin=origin, destination=destination,
-                depart=depart, ret=ret, cabin=cabin,
-                max_stops=max_stops, out_routing=out_routing_final,
-                out_cmd=out_cmd_final, out_time=out_time, flight=flight,
-                aircraft=aircraft, flex=flex,
+                origin=origin,
+                destination=destination,
+                depart=depart,
+                ret=ret,
+                cabin=cabin,
+                max_stops=max_stops,
+                out_routing=out_routing_final,
+                out_cmd=out_cmd_final,
+                out_time=out_time,
+                flight=flight,
+                aircraft=aircraft,
+                flex=flex,
             ):
                 console.print(f"[dim]  {h}[/dim]")
         return
@@ -751,19 +811,25 @@ def search(
             return (
                 f"{format_time(s.departure)} {s.origin.code}→{s.destination.code} "
                 f"({'/'.join(s.flights)}, {format_duration(s.duration)}"
-                + (f", {stops} stop{'s' if stops != 1 else ''})" if stops else ", nonstop)")
+                + (
+                    f", {stops} stop{'s' if stops != 1 else ''})"
+                    if stops
+                    else ", nonstop)"
+                )
             )
 
         out_desc = _slice_desc(out) if out else "?"
         ret_desc = _slice_desc(ret_s) if ret_s else "—"
         # Stops summary across slices
-        stops_str = " / ".join(
-            str(max(0, len(s.flights) - 1)) for s in slices_o
-        )
+        stops_str = " / ".join(str(max(0, len(s.flights) - 1)) for s in slices_o)
         total_dur = sum(s.duration for s in slices_o)
         cells = [
-            sol.displayTotal, carriers, stops_str,
-            out_desc, ret_desc, format_duration(total_dur),
+            sol.displayTotal,
+            carriers,
+            stops_str,
+            out_desc,
+            ret_desc,
+            format_duration(total_dur),
         ]
         if scan_cabins:
             # cabin_avail[X][i] holds verified long-haul flights for cabin X
@@ -776,7 +842,11 @@ def search(
                 marks = []
                 for i, sl in enumerate(slices_o):
                     avail = per_slice.get(i, set())
-                    has = bool(avail) and bool(sl.flights) and any(f in avail for f in sl.flights)
+                    has = (
+                        bool(avail)
+                        and bool(sl.flights)
+                        and any(f in avail for f in sl.flights)
+                    )
                     marks.append("[green]✓[/green]" if has else "[red]✗[/red]")
                 tags.append(f"{label}{''.join(marks)}")
             cells.append(" ".join(tags))
@@ -794,12 +864,14 @@ def search(
             per_slice = cabin_avail.get(label, {})
             flat: set[str] = set().union(*per_slice.values()) if per_slice else set()
             if not flat:
-                console.print(f"[bold]{name} on long-haul:[/bold] [red]none verified[/red]")
+                console.print(
+                    f"[bold]{name} on long-haul:[/bold] [red]none verified[/red]"
+                )
                 continue
             parts = []
             for i in sorted(per_slice):
                 flts = sorted(per_slice[i])
-                d = directions[i] if i < len(directions) else f"leg {i+1}"
+                d = directions[i] if i < len(directions) else f"leg {i + 1}"
                 parts.append(f"{d}: {', '.join(flts)}")
             console.print(f"[bold]{name} on long-haul[/bold] — " + " | ".join(parts))
 
@@ -814,11 +886,19 @@ def search(
 def flex(
     origin: Annotated[str, typer.Argument(help="Source IATA code")],
     destination: Annotated[str, typer.Argument(help="Destination IATA code")],
-    start: Annotated[str, typer.Argument(help="Earliest possible departure YYYY-MM-DD")],
+    start: Annotated[
+        str, typer.Argument(help="Earliest possible departure YYYY-MM-DD")
+    ],
     end: Annotated[str, typer.Argument(help="Latest possible departure YYYY-MM-DD")],
     duration: Annotated[
         int,
-        typer.Option("--duration", "-d", help="Round-trip length in days (one value)", min=0, max=60),
+        typer.Option(
+            "--duration",
+            "-d",
+            help="Round-trip length in days (one value)",
+            min=0,
+            max=60,
+        ),
     ] = 7,
     stay: Annotated[
         str | None,
@@ -832,7 +912,7 @@ def flex(
         typer.Option(
             "--ret-start",
             help="Earliest possible return YYYY-MM-DD. With --ret-end, runs a rectangular "
-                 "depart × return sweep instead of computing return from --duration/--stay.",
+            "depart × return sweep instead of computing return from --duration/--stay.",
         ),
     ] = None,
     ret_end: Annotated[
@@ -863,7 +943,7 @@ def flex(
         typer.Option(
             "--scan-cabins",
             help="For each date, also probe Premium Economy and Business and tag with "
-                 "Y/W/J availability + per-flight cabin map. ~3× slower per date.",
+            "Y/W/J availability + per-flight cabin map. ~3× slower per date.",
         ),
     ] = False,
     output: Annotated[
@@ -932,7 +1012,9 @@ def flex(
         else:
             for dur_days in durations_to_try:
                 ret_date = (
-                    (cur + dt.timedelta(days=dur_days)).isoformat() if dur_days > 0 else None
+                    (cur + dt.timedelta(days=dur_days)).isoformat()
+                    if dur_days > 0
+                    else None
                 )
                 candidates.append((cur.isoformat(), ret_date))
         cur += dt.timedelta(days=1)
@@ -951,7 +1033,11 @@ def flex(
     routing = _build_cli_routing(al_list, via)
     options = SearchOptions(cabin=cabin.upper(), max_stops=max_stops, page_size=20)
 
-    def run_one(dep: str, ret: str | None) -> tuple[str, str | None, dict | None, dict[str, dict[int, set[str]]] | None, str | None]:
+    def run_one(
+        dep: str, ret: str | None
+    ) -> tuple[
+        str, str | None, dict | None, dict[str, dict[int, set[str]]] | None, str | None
+    ]:
         slices = build_trip_slices(
             origin=origin,
             destination=destination,
@@ -984,7 +1070,10 @@ def flex(
                                 slices=slices,
                                 **{**scan_kwargs, "cabin": cabin_code},
                             )
-                            for label, cabin_code in (("W", "PREMIUM_COACH"), ("J", "BUSINESS"))
+                            for label, cabin_code in (
+                                ("W", "PREMIUM_COACH"),
+                                ("J", "BUSINESS"),
+                            )
                         }
                         cabin_responses: dict[str, dict] = {}
                         for label, fut in futures.items():
@@ -994,21 +1083,39 @@ def flex(
                                 pass
                     # Verify each cabin's results via bookingDetails per-segment
                     # cabin to filter out synthetic mixed-cabin itineraries.
-                    for label, target_cabin in (("W", "PREMIUM_COACH"), ("J", "BUSINESS")):
+                    for label, target_cabin in (
+                        ("W", "PREMIUM_COACH"),
+                        ("J", "BUSINESS"),
+                    ):
                         resp_for_cabin = cabin_responses.get(label)
                         if resp_for_cabin is None:
                             continue
                         cabin_avail[label] = _verify_cabin_long_haul(
-                            client, resp_for_cabin, target_cabin, slices,
+                            client,
+                            resp_for_cabin,
+                            target_cabin,
+                            slices,
                         )
             return dep, ret, resp, cabin_avail, None
         except Exception as e:
             return dep, ret, None, None, str(e)
 
     # row tuple: (dep, ret, price_float, displayPrice, carriers, cabin_tag, flight_map)
-    rows: list[tuple[str, str | None, float | None, str | None, str | None, str | None, dict[str, list[str]] | None]] = []
+    rows: list[
+        tuple[
+            str,
+            str | None,
+            float | None,
+            str | None,
+            str | None,
+            str | None,
+            dict[str, list[str]] | None,
+        ]
+    ] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as ex:
-        for dep, ret, resp, cabin_avail, err in ex.map(lambda c: run_one(*c), candidates):
+        for dep, ret, resp, cabin_avail, err in ex.map(
+            lambda c: run_one(*c), candidates
+        ):
             if err:
                 rows.append((dep, ret, None, "—", err[:60], None, None))
                 continue
@@ -1016,9 +1123,14 @@ def flex(
             if not sols:
                 rows.append((dep, ret, None, "—", None, None, None))
                 continue
-            cheapest = min(sols, key=lambda s: price_float(s.get("displayTotal")) or float("inf"))
+            cheapest = min(
+                sols, key=lambda s: price_float(s.get("displayTotal")) or float("inf")
+            )
             price = price_float(cheapest.get("displayTotal"))
-            carriers = "/".join(c.get("code", "?") for c in cheapest.get("itinerary", {}).get("carriers", []))
+            carriers = "/".join(
+                c.get("code", "?")
+                for c in cheapest.get("itinerary", {}).get("carriers", [])
+            )
 
             cabin_tag = None
             flight_map: dict[str, list[str]] | None = None
@@ -1026,7 +1138,10 @@ def flex(
                 tags = []
                 # Per-direction tag: one ✓/✗ per slice (outbound, return, …)
                 num_slices = max(
-                    (max(per_sl.keys(), default=-1) + 1 for per_sl in cabin_avail.values()),
+                    (
+                        max(per_sl.keys(), default=-1) + 1
+                        for per_sl in cabin_avail.values()
+                    ),
                     default=0,
                 )
                 if num_slices == 0:
@@ -1035,15 +1150,28 @@ def flex(
                     per_sl = cabin_avail[lbl]
                     marks = []
                     for i in range(num_slices):
-                        marks.append("[green]✓[/green]" if per_sl.get(i) else "[red]✗[/red]")
+                        marks.append(
+                            "[green]✓[/green]" if per_sl.get(i) else "[red]✗[/red]"
+                        )
                     tags.append(f"{lbl}{''.join(marks)}")
                 cabin_tag = " ".join(tags)
                 flight_map = {
                     lbl: sorted(set().union(*cabin_avail[lbl].values()))
-                    if cabin_avail[lbl] else []
+                    if cabin_avail[lbl]
+                    else []
                     for lbl in ("Y", "W", "J")
                 }
-            rows.append((dep, ret, price, cheapest.get("displayTotal"), carriers, cabin_tag, flight_map))
+            rows.append(
+                (
+                    dep,
+                    ret,
+                    price,
+                    cheapest.get("displayTotal"),
+                    carriers,
+                    cabin_tag,
+                    flight_map,
+                )
+            )
 
     rows.sort(key=lambda r: (r[2] is None, r[2] or float("inf")))
 
@@ -1051,9 +1179,12 @@ def flex(
         out = []
         for dep, ret, price, disp, car, _tag, fmap in rows:
             entry = {
-                "depart": dep, "return": ret,
+                "depart": dep,
+                "return": ret,
                 "day": dt.date.fromisoformat(dep).strftime("%A"),
-                "price": price, "displayPrice": disp, "carriers": car,
+                "price": price,
+                "displayPrice": disp,
+                "carriers": car,
             }
             if fmap is not None:
                 entry["cabins"] = {
@@ -1086,10 +1217,13 @@ def flex(
         return
 
     dur_label = (
-        f"{stay}-day trip" if stay
+        f"{stay}-day trip"
+        if stay
         else (f"{duration}-day trip" if duration > 0 else "one-way")
     )
-    table = Table(title=f"Cheapest week  {origin.upper()} ↔ {destination.upper()}  ({dur_label})")
+    table = Table(
+        title=f"Cheapest week  {origin.upper()} ↔ {destination.upper()}  ({dur_label})"
+    )
     table.add_column("Depart")
     table.add_column("Return" if any(ret for _, ret, *_ in rows) else "")
     table.add_column("Day")
@@ -1116,9 +1250,7 @@ def flex(
             for f in fmap["W"]:
                 pe_by_flight.setdefault(f, []).append(dep)
         if pe_by_flight:
-            console.print(
-                "\n[bold]PE-equipped flights across the scan:[/bold]"
-            )
+            console.print("\n[bold]PE-equipped flights across the scan:[/bold]")
             for flt in sorted(pe_by_flight):
                 dates = pe_by_flight[flt]
                 console.print(
@@ -1129,7 +1261,9 @@ def flex(
 
 @app.command()
 def lookup(
-    query: Annotated[str, typer.Argument(help="Partial city or airport name or IATA code")],
+    query: Annotated[
+        str, typer.Argument(help="Partial city or airport name or IATA code")
+    ],
     limit: Annotated[int, typer.Option("--limit", min=1, max=50)] = 10,
     output: Annotated[
         TableOutput, typer.Option("--output", "-o", help="Output format")
@@ -1151,13 +1285,15 @@ def lookup(
         writer = csv_module.writer(sys.stdout)
         writer.writerow(["code", "type", "name", "city", "city_code"])
         for loc in locations:
-            writer.writerow([
-                loc.get("code", ""),
-                loc.get("type", ""),
-                loc.get("displayName", ""),
-                loc.get("cityName", ""),
-                loc.get("cityCode", ""),
-            ])
+            writer.writerow(
+                [
+                    loc.get("code", ""),
+                    loc.get("type", ""),
+                    loc.get("displayName", ""),
+                    loc.get("cityName", ""),
+                    loc.get("cityCode", ""),
+                ]
+            )
         return
 
     if not locations:
@@ -1184,7 +1320,8 @@ def multi(
     leg: Annotated[
         list[str],
         typer.Option(
-            "--leg", "-l",
+            "--leg",
+            "-l",
             help="A leg as SOURCE:DESTINATION:DATE. Pass once per leg.",
         ),
     ],
@@ -1213,15 +1350,21 @@ def multi(
     for spec in leg:
         parts = spec.split(":")
         if len(parts) != 3:
-            raise typer.BadParameter(f"--leg must be SOURCE:DESTINATION:DATE (got {spec!r})")
+            raise typer.BadParameter(
+                f"--leg must be SOURCE:DESTINATION:DATE (got {spec!r})"
+            )
         legs.append(parts)
     dates = _validated(check_leg_dates, [date for _, _, date in legs])
     slices: list[Slice] = []
     for (o, d, _), date in zip(legs, dates, strict=True):
-        slices.append(Slice(
-            origin=o.upper().strip(), destination=d.upper().strip(), date=date,
-            route_language=_build_cli_routing(al_list, None),
-        ))
+        slices.append(
+            Slice(
+                origin=o.upper().strip(),
+                destination=d.upper().strip(),
+                date=date,
+                route_language=_build_cli_routing(al_list, None),
+            )
+        )
 
     pax = build_pax_count(adults=adults)
     options = SearchOptions(
@@ -1275,14 +1418,23 @@ def multi(
     )
 
     if output == SearchOutput.json:
-        print(json_module.dumps([s.model_dump(mode="json") for s in sols], indent=2, default=str))
+        print(
+            json_module.dumps(
+                [s.model_dump(mode="json") for s in sols], indent=2, default=str
+            )
+        )
         return
 
     if output == SearchOutput.csv:
         writer = csv_module.writer(sys.stdout)
         leg_cols = []
         for i in range(len(slices)):
-            leg_cols += [f"leg{i+1}_dep", f"leg{i+1}_route", f"leg{i+1}_flights", f"leg{i+1}_dur_min"]
+            leg_cols += [
+                f"leg{i + 1}_dep",
+                f"leg{i + 1}_route",
+                f"leg{i + 1}_flights",
+                f"leg{i + 1}_dur_min",
+            ]
         header = ["price", "carriers"] + leg_cols + ["total_dur_min"]
         if details_by_id:
             header.append("rbd")
@@ -1309,11 +1461,13 @@ def multi(
         console.print("[yellow]No solutions returned[/yellow]")
         return
 
-    table = Table(title=f"Multi-city: {' → '.join(s.origin + '→' + s.destination for s in slices)}")
+    table = Table(
+        title=f"Multi-city: {' → '.join(s.origin + '→' + s.destination for s in slices)}"
+    )
     table.add_column("Price", justify="right")
     table.add_column("Carriers")
     for i in range(len(slices)):
-        table.add_column(f"Leg {i+1}")
+        table.add_column(f"Leg {i + 1}")
     table.add_column("Total dur")
     if details_by_id:
         table.add_column("RBD")
@@ -1349,7 +1503,8 @@ def show(
     rank: Annotated[
         int,
         typer.Option(
-            "--rank", "-r",
+            "--rank",
+            "-r",
             help="Which solution to expand (1 = cheapest). Use --list to see options.",
             min=1,
         ),
@@ -1362,7 +1517,7 @@ def show(
         typer.Option(
             "--scan-cabins",
             help="Probe Premium Economy and Business cabins in parallel and tag each "
-                 "segment with cabin availability + sub-fleet hint.",
+            "segment with cabin availability + sub-fleet hint.",
         ),
     ] = False,
     flight: Annotated[
@@ -1407,11 +1562,14 @@ def show(
         )
         if flight:
             wanted = {f.strip().upper() for f in flight.split(",") if f.strip()}
+
             def _flights_in_sol(sol: dict) -> set[str]:
                 return {
-                    f for sl in sol.get("itinerary", {}).get("slices", [])
+                    f
+                    for sl in sol.get("itinerary", {}).get("slices", [])
                     for f in (sl.get("flights") or [])
                 }
+
             sols = [s for s in sols if wanted.issubset(_flights_in_sol(s))]
 
         if not sols:
@@ -1422,23 +1580,28 @@ def show(
             ranked = []
             for i, s in enumerate(sols[:30], 1):
                 slcs = s.get("itinerary", {}).get("slices", [])
-                ranked.append({
-                    "rank": i,
-                    "id": s.get("id"),
-                    "displayTotal": s.get("displayTotal"),
-                    "carriers": [c.get("code") for c in s.get("itinerary", {}).get("carriers", [])],
-                    "slices": [
-                        {
-                            "origin": sl["origin"]["code"],
-                            "destination": sl["destination"]["code"],
-                            "departure": sl.get("departure"),
-                            "arrival": sl.get("arrival"),
-                            "flights": sl.get("flights", []),
-                            "duration": sl.get("duration"),
-                        }
-                        for sl in slcs
-                    ],
-                })
+                ranked.append(
+                    {
+                        "rank": i,
+                        "id": s.get("id"),
+                        "displayTotal": s.get("displayTotal"),
+                        "carriers": [
+                            c.get("code")
+                            for c in s.get("itinerary", {}).get("carriers", [])
+                        ],
+                        "slices": [
+                            {
+                                "origin": sl["origin"]["code"],
+                                "destination": sl["destination"]["code"],
+                                "departure": sl.get("departure"),
+                                "arrival": sl.get("arrival"),
+                                "flights": sl.get("flights", []),
+                                "duration": sl.get("duration"),
+                            }
+                            for sl in slcs
+                        ],
+                    }
+                )
 
             if output == ShowOutput.json:
                 print(json_module.dumps(ranked, indent=2))
@@ -1517,7 +1680,9 @@ def show(
         out = {
             "rank": rank,
             "displayTotal": target.get("displayTotal"),
-            "carriers": [c.get("code") for c in target.get("itinerary", {}).get("carriers", [])],
+            "carriers": [
+                c.get("code") for c in target.get("itinerary", {}).get("carriers", [])
+            ],
             "distance": target.get("itinerary", {}).get("distance"),
             "ext": target.get("ext"),
             "slices": [],
@@ -1533,30 +1698,40 @@ def show(
                     if leg.get("aircraft", {}).get("shortName"):
                         aircraft = leg["aircraft"]["shortName"]
                         break
-                seg_data.append({
-                    "carrier": seg.get("carrier", {}).get("code"),
-                    "flight": seg.get("flight", {}).get("number"),
-                    "origin": seg.get("origin", {}).get("code"),
-                    "destination": seg.get("destination", {}).get("code"),
-                    "departure": seg.get("departure"),
-                    "arrival": seg.get("arrival"),
-                    "duration": seg.get("duration"),
-                    "bookingCodes": [bi.get("bookingCode") for bi in seg.get("bookingInfos", [])],
-                    "cabins": list(set(bi.get("cabin") for bi in seg.get("bookingInfos", []))),
-                    "aircraft": aircraft,
-                })
-            slice_dur = sl.get("duration") or sum(s.get("duration", 0) for s in sl.get("segments", []))
+                seg_data.append(
+                    {
+                        "carrier": seg.get("carrier", {}).get("code"),
+                        "flight": seg.get("flight", {}).get("number"),
+                        "origin": seg.get("origin", {}).get("code"),
+                        "destination": seg.get("destination", {}).get("code"),
+                        "departure": seg.get("departure"),
+                        "arrival": seg.get("arrival"),
+                        "duration": seg.get("duration"),
+                        "bookingCodes": [
+                            bi.get("bookingCode") for bi in seg.get("bookingInfos", [])
+                        ],
+                        "cabins": list(
+                            set(bi.get("cabin") for bi in seg.get("bookingInfos", []))
+                        ),
+                        "aircraft": aircraft,
+                    }
+                )
+            slice_dur = sl.get("duration") or sum(
+                s.get("duration", 0) for s in sl.get("segments", [])
+            )
             if not slice_dur and i < len(target_slices):
                 slice_dur = target_slices[i].get("duration")
-            out["slices"].append({
-                "origin": sl.get("origin", {}).get("code"),
-                "destination": sl.get("destination", {}).get("code"),
-                "departure": sl.get("departure"),
-                "arrival": sl.get("arrival"),
-                "duration": slice_dur,
-                "stopCount": sl.get("stopCount"),
-                "segments": seg_data,
-            })
+            out["slices"].append(
+                {
+                    "origin": sl.get("origin", {}).get("code"),
+                    "destination": sl.get("destination", {}).get("code"),
+                    "departure": sl.get("departure"),
+                    "arrival": sl.get("arrival"),
+                    "duration": slice_dur,
+                    "stopCount": sl.get("stopCount"),
+                    "segments": seg_data,
+                }
+            )
         print(json_module.dumps(out, indent=2, default=str))
         return
 
@@ -1566,13 +1741,13 @@ def show(
         f"({len(sols)} solutions returned)"
     )
     console.print(
-        f"[dim]carriers: {'/'.join(c.get('code','?') for c in target.get('itinerary',{}).get('carriers', []))}[/dim]"
+        f"[dim]carriers: {'/'.join(c.get('code', '?') for c in target.get('itinerary', {}).get('carriers', []))}[/dim]"
     )
     distance = target.get("itinerary", {}).get("distance", {})
     if distance:
         console.print(
-            f"[dim]distance: {distance.get('value')} {distance.get('units','')} | "
-            f"price/mile: {target.get('ext',{}).get('pricePerMile','?')}[/dim]"
+            f"[dim]distance: {distance.get('value')} {distance.get('units', '')} | "
+            f"price/mile: {target.get('ext', {}).get('pricePerMile', '?')}[/dim]"
         )
     console.print()
 
@@ -1606,9 +1781,12 @@ def show(
             seg_dep = seg.get("departure", "")
             seg_arr = seg.get("arrival", "")
             seg_dur = seg.get("duration", 0)
-            booking_codes = "/".join(
-                bi.get("bookingCode", "?") for bi in seg.get("bookingInfos", [])
-            ) or "?"
+            booking_codes = (
+                "/".join(
+                    bi.get("bookingCode", "?") for bi in seg.get("bookingInfos", [])
+                )
+                or "?"
+            )
             cabin_classes = "/".join(
                 set(bi.get("cabin", "?") for bi in seg.get("bookingInfos", []))
             )
@@ -1619,11 +1797,14 @@ def show(
                     break
             if prev_arr:
                 from datetime import datetime as _dt
+
                 try:
                     a = _dt.fromisoformat(prev_arr)
                     b = _dt.fromisoformat(seg_dep)
                     layover = int((b - a).total_seconds() / 60)
-                    console.print(f"   [dim]layover at {seg_o}: {format_duration(layover)}[/dim]")
+                    console.print(
+                        f"   [dim]layover at {seg_o}: {format_duration(layover)}[/dim]"
+                    )
                 except Exception:
                     pass
             cabin_tag = ""
@@ -1632,13 +1813,21 @@ def show(
                 flt_key = f"{carrier}{flt_num}"
                 cabins_here = flight_cabins.get(flt_key, set())
                 marks = []
-                marks.append("[green]Y✓[/green]")  # Y always works for a Y-priced search
-                marks.append("[green]W✓[/green]" if "W" in cabins_here else "[red]W✗[/red]")
-                marks.append("[green]J✓[/green]" if "J" in cabins_here else "[red]J✗[/red]")
+                marks.append(
+                    "[green]Y✓[/green]"
+                )  # Y always works for a Y-priced search
+                marks.append(
+                    "[green]W✓[/green]" if "W" in cabins_here else "[red]W✗[/red]"
+                )
+                marks.append(
+                    "[green]J✓[/green]" if "J" in cabins_here else "[red]J✗[/red]"
+                )
                 cabin_tag = "  " + " ".join(marks)
                 hint = fleet_hints.hint_for(
-                    carrier, aircraft,
-                    has_w="W" in cabins_here, has_j="J" in cabins_here,
+                    carrier,
+                    aircraft,
+                    has_w="W" in cabins_here,
+                    has_j="J" in cabins_here,
                 )
                 if hint:
                     fleet_hint = f"  [dim]({hint})[/dim]"
@@ -1683,7 +1872,11 @@ def _parse_iso_date_arg(value: str, name: str) -> dt.date:
 
 def _elal_aircraft(row: dict) -> str:
     aircraft = sorted(
-        {str(segment.get("aircraft")) for segment in row.get("segments") or [] if segment.get("aircraft")}
+        {
+            str(segment.get("aircraft"))
+            for segment in row.get("segments") or []
+            if segment.get("aircraft")
+        }
     )
     return ",".join(aircraft)
 
@@ -1720,7 +1913,9 @@ def _elal_header(headers: dict[str, str], name: str) -> str | None:
     return None
 
 
-def _elal_aspx_login(*, sessid: str, wraith_dir: Path, session_file: Path | None) -> None:
+def _elal_aspx_login(
+    *, sessid: str, wraith_dir: Path, session_file: Path | None
+) -> None:
     """Mint a MEMBER session via the legacy reCAPTCHA-free Matmid .aspx portal.
 
     El Al's modern /api/login is reCAPTCHA-v3 gated, but the legacy SharePoint
@@ -1795,7 +1990,9 @@ def elal_login(
     ] = None,
     import_har: Annotated[
         Path | None,
-        typer.Option("--import-har", help="One-time import from a captured EL AL points HAR"),
+        typer.Option(
+            "--import-har", help="One-time import from a captured EL AL points HAR"
+        ),
     ] = None,
     credentials_file: Annotated[
         Path | None,
@@ -1825,18 +2022,29 @@ def elal_login(
     ] = False,
     sessid: Annotated[
         str,
-        typer.Option("--sessid", help="Sticky DataImpulse residential session id for --aspx; use the SAME one for scans"),
+        typer.Option(
+            "--sessid",
+            help="Sticky DataImpulse residential session id for --aspx; use the SAME one for scans",
+        ),
     ] = "elal1",
     wraith_dir: Annotated[
         Path,
-        typer.Option("--wraith-dir", help="Path to the wraith repo (Camoufox+playwright1.55) for --aspx", envvar="ITAMX_WRAITH_DIR"),
+        typer.Option(
+            "--wraith-dir",
+            help="Path to the wraith repo (Camoufox+playwright1.55) for --aspx",
+            envvar="ITAMX_WRAITH_DIR",
+        ),
     ] = Path.home() / "wraith",
     market: Annotated[str, typer.Option("--market", help="EL AL market code")] = "IL",
-    language: Annotated[str, typer.Option("--language", help="EL AL content language")] = "he",
+    language: Annotated[
+        str, typer.Option("--language", help="EL AL content language")
+    ] = "he",
 ) -> None:
     """Create or save an EL AL booking session for later award searches."""
     if aspx:
-        _elal_aspx_login(sessid=sessid, wraith_dir=wraith_dir, session_file=session_file)
+        _elal_aspx_login(
+            sessid=sessid, wraith_dir=wraith_dir, session_file=session_file
+        )
         return
     try:
         credentials_saved = None
@@ -1954,7 +2162,9 @@ def elal_browser_login(
     ] = None,
     profile_dir: Annotated[
         Path | None,
-        typer.Option("--profile-dir", help="Persistent Playwright/Chrome profile directory"),
+        typer.Option(
+            "--profile-dir", help="Persistent Playwright/Chrome profile directory"
+        ),
     ] = None,
     chrome_path: Annotated[
         Path | None,
@@ -2016,7 +2226,9 @@ def elal_browser_login(
 @app.command(name="elal-awards")
 def elal_awards(
     origin: Annotated[str, typer.Argument(help="Source IATA city or airport code")],
-    destination: Annotated[str, typer.Argument(help="Destination IATA city or airport code")],
+    destination: Annotated[
+        str, typer.Argument(help="Destination IATA city or airport code")
+    ],
     depart: Annotated[str, typer.Argument(help="Depart date YYYY-MM-DD")],
     ret: Annotated[
         str | None,
@@ -2036,7 +2248,9 @@ def elal_awards(
     children: Annotated[int, typer.Option("--children", min=0, max=9)] = 0,
     infants: Annotated[int, typer.Option("--infants", min=0, max=9)] = 0,
     market: Annotated[str, typer.Option("--market", help="EL AL market code")] = "IL",
-    language: Annotated[str, typer.Option("--language", help="EL AL content language")] = "he",
+    language: Annotated[
+        str, typer.Option("--language", help="EL AL content language")
+    ] = "he",
     promo_code: Annotated[str, typer.Option("--promo-code")] = "",
     session_file: Annotated[
         Path | None,
@@ -2044,7 +2258,9 @@ def elal_awards(
     ] = None,
     authorization: Annotated[
         str | None,
-        typer.Option("--authorization", help="EL AL Authorization header or bare bearer token"),
+        typer.Option(
+            "--authorization", help="EL AL Authorization header or bare bearer token"
+        ),
     ] = None,
     cookie: Annotated[
         str | None,
@@ -2053,7 +2269,9 @@ def elal_awards(
     output: Annotated[
         SearchOutput, typer.Option("--output", "-o", help="Output format")
     ] = SearchOutput.text,
-    top: Annotated[int, typer.Option("--top", help="Rows to show in text mode", min=1)] = 30,
+    top: Annotated[
+        int, typer.Option("--top", help="Rows to show in text mode", min=1)
+    ] = 30,
 ) -> None:
     """Search EL AL Matmid award availability directly."""
     pax = ElAlPaxCount(
@@ -2176,7 +2394,9 @@ def elal_awards(
 @app.command(name="elal-matrix")
 def elal_matrix(
     origin: Annotated[str, typer.Argument(help="Source IATA city or airport code")],
-    destination: Annotated[str, typer.Argument(help="Destination IATA city or airport code")],
+    destination: Annotated[
+        str, typer.Argument(help="Destination IATA city or airport code")
+    ],
     start_date: Annotated[str, typer.Argument(help="First depart date YYYY-MM-DD")],
     end_date: Annotated[str, typer.Argument(help="Last depart date YYYY-MM-DD")],
     adults: Annotated[int, typer.Option("--adults", min=1, max=9)] = 1,
@@ -2185,7 +2405,9 @@ def elal_matrix(
     children: Annotated[int, typer.Option("--children", min=0, max=9)] = 0,
     infants: Annotated[int, typer.Option("--infants", min=0, max=9)] = 0,
     market: Annotated[str, typer.Option("--market", help="EL AL market code")] = "IL",
-    language: Annotated[str, typer.Option("--language", help="EL AL content language")] = "he",
+    language: Annotated[
+        str, typer.Option("--language", help="EL AL content language")
+    ] = "he",
     promo_code: Annotated[str, typer.Option("--promo-code")] = "",
     session_file: Annotated[
         Path | None,
@@ -2193,7 +2415,9 @@ def elal_matrix(
     ] = None,
     authorization: Annotated[
         str | None,
-        typer.Option("--authorization", help="EL AL Authorization header or bare bearer token"),
+        typer.Option(
+            "--authorization", help="EL AL Authorization header or bare bearer token"
+        ),
     ] = None,
     cookie: Annotated[
         str | None,
@@ -2262,7 +2486,9 @@ def elal_matrix(
     rows.sort(
         key=lambda row: (
             row["date"],
-            {"coach": 0, "premium": 1, "business": 2}.get(str(row.get("award_class")), 9),
+            {"coach": 0, "premium": 1, "business": 2}.get(
+                str(row.get("award_class")), 9
+            ),
             row.get("departure") or "",
             row.get("points") if row.get("points") is not None else float("inf"),
         )
@@ -2337,7 +2563,9 @@ def elal_matrix(
     if not rows:
         console.print("[yellow]No EL AL saver award buckets returned.[/yellow]")
     else:
-        table = Table(title=f"EL AL saver awards {origin.upper()} -> {destination.upper()}")
+        table = Table(
+            title=f"EL AL saver awards {origin.upper()} -> {destination.upper()}"
+        )
         table.add_column("Date")
         table.add_column("Class")
         table.add_column("RBD")
@@ -2358,13 +2586,17 @@ def elal_matrix(
                 format_time(row.get("departure") or ""),
                 _format_elal_points(row.get("points")),
                 _format_elal_money(row.get("tax_amount"), row.get("tax_currency")),
-                str(row.get("seats_left")) if row.get("seats_left") is not None else "-",
+                str(row.get("seats_left"))
+                if row.get("seats_left") is not None
+                else "-",
                 str(row.get("aircraft") or ""),
             )
         console.print(table)
 
     if errors:
-        console.print(f"[yellow]{len(errors)} dates returned EL AL warnings/errors.[/yellow]")
+        console.print(
+            f"[yellow]{len(errors)} dates returned EL AL warnings/errors.[/yellow]"
+        )
 
 
 @app.command(name="airlines")
@@ -2373,7 +2605,7 @@ def airlines_cmd(
         str | None,
         typer.Argument(
             help="Search term (IATA code, ICAO, name substring, country, callsign). "
-                 "Omit to dump the full table.",
+            "Omit to dump the full table.",
         ),
     ] = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=2000)] = 50,
@@ -2402,17 +2634,24 @@ def airlines_cmd(
         writer = csv_module.writer(sys.stdout)
         writer.writerow(["iata", "icao", "name", "callsign", "country"])
         for a in results:
-            writer.writerow([
-                a.get("iata", ""), a.get("icao") or "", a.get("name", ""),
-                a.get("callsign") or "", a.get("country") or "",
-            ])
+            writer.writerow(
+                [
+                    a.get("iata", ""),
+                    a.get("icao") or "",
+                    a.get("name", ""),
+                    a.get("callsign") or "",
+                    a.get("country") or "",
+                ]
+            )
         return
 
     if not results:
         console.print(f"[yellow]No airlines matched {query!r}[/yellow]")
         return
 
-    title = f"Airlines matching {query!r}" if query else f"Airlines (first {len(results)})"
+    title = (
+        f"Airlines matching {query!r}" if query else f"Airlines (first {len(results)})"
+    )
     table = Table(title=title)
     table.add_column("IATA")
     table.add_column("ICAO")
@@ -2444,6 +2683,7 @@ def cache_cmd(
 ) -> None:
     """Inspect or purge the on-disk search cache."""
     from itamx import cache as _cache
+
     if action == "stats":
         s = _cache.stats()
         console.print(
@@ -2474,9 +2714,11 @@ def watch(
     interval: Annotated[
         int,
         typer.Option(
-            "--interval", "-i",
+            "--interval",
+            "-i",
             help="Seconds between runs (default 600 = 10 min). Min 30s.",
-            min=30, max=86400,
+            min=30,
+            max=86400,
         ),
     ] = 600,
     diff_only: Annotated[
@@ -2525,9 +2767,7 @@ def watch(
     exe = os.environ.get("ITAMX_BIN") or shutil.which("itamx") or sys.argv[0]
     full_cmd = [exe, *cmd]
 
-    err_console.print(
-        f"[dim]watch: every {interval}s — `{' '.join(cmd)}`[/dim]"
-    )
+    err_console.print(f"[dim]watch: every {interval}s — `{' '.join(cmd)}`[/dim]")
 
     prev_hash: str | None = None
     prev_output: str = ""
@@ -2537,7 +2777,10 @@ def watch(
         started = time.time()
         try:
             proc = subprocess.run(
-                full_cmd, capture_output=True, text=True, check=False,
+                full_cmd,
+                capture_output=True,
+                text=True,
+                check=False,
             )
         except Exception as e:
             err_console.print(f"[red]watch: invocation failed: {e}[/red]")
@@ -2548,7 +2791,7 @@ def watch(
 
         out = proc.stdout
         h = hashlib.sha256(out.encode("utf-8")).hexdigest()
-        changed = (prev_hash is not None and h != prev_hash)
+        changed = prev_hash is not None and h != prev_hash
 
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         if iter_count == 1:
@@ -2560,14 +2803,20 @@ def watch(
                 difflib.unified_diff(
                     prev_output.splitlines(keepends=True),
                     out.splitlines(keepends=True),
-                    fromfile="previous", tofile="current", n=3,
+                    fromfile="previous",
+                    tofile="current",
+                    n=3,
                 )
             )
             print(diff or out, end="")
             if on_change:
                 try:
                     subprocess.run(
-                        on_change, shell=True, input=diff, text=True, timeout=30,
+                        on_change,
+                        shell=True,
+                        input=diff,
+                        text=True,
+                        timeout=30,
                     )
                 except Exception as e:
                     err_console.print(f"[yellow]on-change failed: {e}[/yellow]")

@@ -49,8 +49,12 @@ def _two_solution_response(date: str) -> dict:
 
     Date -02 is cheapest on either pick; -01 is next for the cheap pick, -03 for the short one.
     """
-    cheap_price = {"-01": "USD150.00", "-02": "USD100.00", "-03": "USD200.00"}[date[-3:]]
-    short_price = {"-01": "USD950.00", "-02": "USD900.00", "-03": "USD920.00"}[date[-3:]]
+    cheap_price = {"-01": "USD150.00", "-02": "USD100.00", "-03": "USD200.00"}[
+        date[-3:]
+    ]
+    short_price = {"-01": "USD950.00", "-02": "USD900.00", "-03": "USD920.00"}[
+        date[-3:]
+    ]
     short_minutes = {"-01": 90, "-02": 80, "-03": 60}[date[-3:]]
     raw = _raw_response(price=cheap_price, date=date)
     cheap = raw["solutionList"]["solutions"][0]
@@ -186,13 +190,19 @@ class MCPServiceTests(unittest.TestCase):
                     client_factory=lambda: client,
                 )
                 self.assertTrue(result["success"], result)
-                self.assertEqual(client.search_calls[0]["kwargs"]["page_size"], page_size)
+                self.assertEqual(
+                    client.search_calls[0]["kwargs"]["page_size"], page_size
+                )
 
     def test_date_search_sweeps_concurrently_cheapest_first(self) -> None:
         # The barrier only opens when all three dates are in flight at once, so
         # a sequential sweep fails every date. The cheapest date (-02) answers
         # last, so the order cannot come from completion order.
-        for sort, picked in (("default", "cheap"), ("price", "cheap"), ("duration", "short")):
+        for sort, picked in (
+            ("default", "cheap"),
+            ("price", "cheap"),
+            ("duration", "short"),
+        ):
             with self.subTest(sort=sort):
                 barrier = threading.Barrier(3, timeout=2)
 
@@ -224,7 +234,9 @@ class MCPServiceTests(unittest.TestCase):
                 self.assertEqual(result["count"], 2)
                 self.assertEqual(
                     [item["depart_date"] for item in result["dates"]],
-                    ["2099-01-02", "2099-01-01"] if picked == "cheap" else ["2099-01-02", "2099-01-03"],
+                    ["2099-01-02", "2099-01-01"]
+                    if picked == "cheap"
+                    else ["2099-01-02", "2099-01-03"],
                 )
                 self.assertTrue(
                     all(item["solution"]["id"] == picked for item in result["dates"])
@@ -274,9 +286,12 @@ class MCPServiceTests(unittest.TestCase):
         self.assertFalse(result["complete"])
         self.assertEqual(result["pending_dates"], ["2099-01-01"])
         self.assertEqual(
-            result["failed_dates"], [{"date": "2099-01-03", "error": "upstream exploded"}]
+            result["failed_dates"],
+            [{"date": "2099-01-03", "error": "upstream exploded"}],
         )
-        self.assertEqual([item["depart_date"] for item in result["dates"]], ["2099-01-02"])
+        self.assertEqual(
+            [item["depart_date"] for item in result["dates"]], ["2099-01-02"]
+        )
 
         # The straggler finishes on its own client, which is closed only after use.
         for _ in range(100):
@@ -308,7 +323,9 @@ class MCPServiceTests(unittest.TestCase):
 
         self.assertTrue(result["success"], result)
         self.assertFalse(result["complete"])
-        self.assertEqual(result["pending_dates"], ["2099-01-01", "2099-01-02", "2099-01-03"])
+        self.assertEqual(
+            result["pending_dates"], ["2099-01-01", "2099-01-02", "2099-01-03"]
+        )
         self.assertEqual(result["count"], 0)
         self.assertEqual(created, [])
 
@@ -349,8 +366,12 @@ class MCPServiceTests(unittest.TestCase):
 
         self.assertTrue(result["success"])
         self.assertEqual(result["solution"]["id"], "solution-1")
-        self.assertEqual(result["detail"]["slices"][0]["segments"][0]["booking_codes"], ["Y"])
-        self.assertEqual(result["detail"]["slices"][0]["segments"][0]["aircraft"], "Test Jet")
+        self.assertEqual(
+            result["detail"]["slices"][0]["segments"][0]["booking_codes"], ["Y"]
+        )
+        self.assertEqual(
+            result["detail"]["slices"][0]["segments"][0]["aircraft"], "Test Jet"
+        )
         self.assertEqual(created[0].detail_calls[0]["solution_id"], "solution-1")
 
     def test_invalid_sort_is_reported_as_tool_error(self) -> None:
@@ -382,7 +403,8 @@ class MCPServiceTests(unittest.TestCase):
                 )
                 self.assertFalse(result["success"])
                 self.assertIn(
-                    "search_dates sort must be one of default, duration, price", result["error"]
+                    "search_dates sort must be one of default, duration, price",
+                    result["error"],
                 )
 
         # A malformed time window fails validation up front, even with no time left.

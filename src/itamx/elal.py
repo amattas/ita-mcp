@@ -158,7 +158,9 @@ def normalize_elal_cabins(cabin: str | list[str] | None) -> list[str]:
             continue
         values = _CABIN_WIRE.get(key)
         if values is None:
-            raise ValueError("EL AL cabin must be one of ALL, ECONOMY, PREMIUM_COACH, BUSINESS")
+            raise ValueError(
+                "EL AL cabin must be one of ALL, ECONOMY, PREMIUM_COACH, BUSINESS"
+            )
         for value in values:
             if value not in out:
                 out.append(value)
@@ -215,7 +217,9 @@ def extract_elal_award_headers_from_har(har_path: str | Path) -> dict[str, str]:
     matching = [
         entry
         for entry in entries
-        if (entry.get("request", {}).get("url") or "").startswith(ELAL_BASE_URL + ELAL_FAST_PATH)
+        if (entry.get("request", {}).get("url") or "").startswith(
+            ELAL_BASE_URL + ELAL_FAST_PATH
+        )
     ]
     if not matching:
         raise ValueError(f"No EL AL points search request found in HAR: {path}")
@@ -268,7 +272,9 @@ def load_elal_session(path: str | Path | None = None) -> ElAlSession | None:
 
 
 def load_elal_credentials(path: str | Path | None = None) -> ElAlCredentials | None:
-    credentials_path = Path(path).expanduser() if path else default_elal_credentials_path()
+    credentials_path = (
+        Path(path).expanduser() if path else default_elal_credentials_path()
+    )
     if not credentials_path.exists():
         return None
     with credentials_path.open("r", encoding="utf-8") as f:
@@ -278,9 +284,13 @@ def load_elal_credentials(path: str | Path | None = None) -> ElAlCredentials | N
     username = data.get("username")
     password = data.get("password")
     if not isinstance(username, str) or not username:
-        raise ValueError(f"Bad EL AL credentials file: missing username in {credentials_path}")
+        raise ValueError(
+            f"Bad EL AL credentials file: missing username in {credentials_path}"
+        )
     if not isinstance(password, str) or not password:
-        raise ValueError(f"Bad EL AL credentials file: missing password in {credentials_path}")
+        raise ValueError(
+            f"Bad EL AL credentials file: missing password in {credentials_path}"
+        )
     return ElAlCredentials(username=username, password=password, path=credentials_path)
 
 
@@ -323,7 +333,9 @@ def save_elal_credentials(
         raise ValueError("EL AL username is required")
     if not password:
         raise ValueError("EL AL password is required")
-    credentials_path = Path(path).expanduser() if path else default_elal_credentials_path()
+    credentials_path = (
+        Path(path).expanduser() if path else default_elal_credentials_path()
+    )
     credentials_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "username": username,
@@ -407,7 +419,9 @@ def _cookie_map(cookie_header: str | None) -> dict[str, str]:
     return out
 
 
-def _merge_set_cookies(cookie_header: str | None, set_cookie_values: list[str]) -> str | None:
+def _merge_set_cookies(
+    cookie_header: str | None, set_cookie_values: list[str]
+) -> str | None:
     cookies = _cookie_map(cookie_header)
     for value in set_cookie_values:
         first = value.split(";", 1)[0]
@@ -482,7 +496,11 @@ def _extract_forms(html_text: str) -> list[_HtmlForm]:
 
 def _find_login_fields(form: _HtmlForm) -> tuple[str, str] | None:
     password_name = next(
-        (name for name, input_type in form.input_types.items() if input_type == "password"),
+        (
+            name
+            for name, input_type in form.input_types.items()
+            if input_type == "password"
+        ),
         None,
     )
     if not password_name:
@@ -593,11 +611,15 @@ class ElAlAwardClient:
             headers.update(extract_elal_award_headers_from_har(har_path))
 
         _set_header(
-            headers, "Authorization", authorization or os.getenv("ITAMX_ELAL_AUTHORIZATION")
+            headers,
+            "Authorization",
+            authorization or os.getenv("ITAMX_ELAL_AUTHORIZATION"),
         )
         _set_header(headers, "Cookie", cookie or os.getenv("ITAMX_ELAL_COOKIE"))
 
-        if not _header_present(headers, "authorization") and not _header_present(headers, "cookie"):
+        if not _header_present(headers, "authorization") and not _header_present(
+            headers, "cookie"
+        ):
             raise ElAlAwardAuthError(
                 "EL AL awards requires a saved/login session. Run `itamx elal-login`, "
                 "or set ITAMX_ELAL_AUTHORIZATION / ITAMX_ELAL_COOKIE."
@@ -629,7 +651,9 @@ class ElAlAwardClient:
             data = resp.json()
         except ValueError as exc:
             text = resp.text[:160].replace("\n", " ")
-            raise ElAlAwardAuthError(f"EL AL returned non-JSON response: {text!r}") from exc
+            raise ElAlAwardAuthError(
+                f"EL AL returned non-JSON response: {text!r}"
+            ) from exc
         if isinstance(data, dict):
             return data
         raise ValueError(f"Expected JSON object from EL AL, got {type(data).__name__}")
@@ -658,7 +682,9 @@ class ElAlAwardClient:
         data = self._request_json("POST", ELAL_SESSION_CREATE_PATH, json=body)
         token = data.get("id")
         if not token:
-            raise ElAlAwardAuthError(f"EL AL session create did not return a token: {data}")
+            raise ElAlAwardAuthError(
+                f"EL AL session create did not return a token: {data}"
+            )
         self._http.headers["Authorization"] = f"Bearer {token}"
         return str(token)
 
@@ -715,13 +741,17 @@ def normalize_award_results(raw: dict[str, Any]) -> list[dict[str, Any]]:
         key=lambda row: (
             0 if row["direction"] == "outbound" else 1,
             row.get("points") if row.get("points") is not None else float("inf"),
-            row.get("tax_amount") if row.get("tax_amount") is not None else float("inf"),
+            row.get("tax_amount")
+            if row.get("tax_amount") is not None
+            else float("inf"),
         )
     )
     return results
 
 
-def _normalize_direction(response: dict[str, Any], direction: str) -> list[dict[str, Any]]:
+def _normalize_direction(
+    response: dict[str, Any], direction: str
+) -> list[dict[str, Any]]:
     trip = response.get("data", {}).get("trip", {})
     branch_name = "outbound" if direction == "outbound" else "returnBound"
     branch = trip.get(branch_name) or {}
@@ -729,8 +759,12 @@ def _normalize_direction(response: dict[str, Any], direction: str) -> list[dict[
     for bound_type in ("directBounds", "indirectBounds", "railAndFlyBounds"):
         bounds = (branch.get(bound_type) or {}).get("bounds") or []
         for bound in bounds:
-            segments = [_normalize_segment(segment) for segment in bound.get("segments") or []]
-            flights = [segment["flight"] for segment in segments if segment.get("flight")]
+            segments = [
+                _normalize_segment(segment) for segment in bound.get("segments") or []
+            ]
+            flights = [
+                segment["flight"] for segment in segments if segment.get("flight")
+            ]
             for fare in bound.get("fares") or []:
                 net_price = fare.get("netPrice") or {}
                 points = net_price.get("points") or {}
@@ -744,7 +778,9 @@ def _normalize_direction(response: dict[str, Any], direction: str) -> list[dict[
                         "fare_id": fare.get("idOffer"),
                         "flights": flights,
                         "origin": segments[0].get("origin") if segments else None,
-                        "destination": segments[-1].get("destination") if segments else None,
+                        "destination": segments[-1].get("destination")
+                        if segments
+                        else None,
                         "departure": segments[0].get("departure") if segments else None,
                         "arrival": segments[-1].get("arrival") if segments else None,
                         "duration_minutes": _seconds_to_minutes(bound.get("duration")),
@@ -820,7 +856,9 @@ def bootstrap_elal_session_from_sso(
     """
     headers = _default_headers(language)
     headers["Cookie"] = booking_cookie or ""
-    with httpx.Client(timeout=timeout, follow_redirects=False, headers=headers) as client:
+    with httpx.Client(
+        timeout=timeout, follow_redirects=False, headers=headers
+    ) as client:
         sso_headers = {
             "User-Agent": headers["User-Agent"],
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -971,7 +1009,9 @@ def _default_chrome_executable_path() -> str | None:
     return str(mac_chrome) if mac_chrome.exists() else None
 
 
-def _click_visible_browser_text(page: Any, text: str, *, contains: bool = False) -> bool:
+def _click_visible_browser_text(
+    page: Any, text: str, *, contains: bool = False
+) -> bool:
     return bool(
         page.evaluate(
             """
@@ -1050,7 +1090,9 @@ def _auto_submit_elal_browser_login(
         page.wait_for_timeout(1500)
         _fill_first_visible_inputs(page, {"text": credentials.username, "tel": phone})
     else:
-        _fill_first_visible_inputs(page, {"text": credentials.username, "password": credentials.password})
+        _fill_first_visible_inputs(
+            page, {"text": credentials.username, "password": credentials.password}
+        )
 
     if not _click_visible_browser_text(page, "כניסה"):
         raise ElAlAwardAuthError("Could not find EL AL login submit button")
@@ -1088,8 +1130,16 @@ def login_with_elal_browser(
             "Playwright is not installed. Run `uv sync --extra browser` and retry."
         ) from exc
 
-    browser_profile = Path(profile_dir).expanduser() if profile_dir else default_elal_browser_profile_path()
-    executable_path = str(Path(chrome_path).expanduser()) if chrome_path else _default_chrome_executable_path()
+    browser_profile = (
+        Path(profile_dir).expanduser()
+        if profile_dir
+        else default_elal_browser_profile_path()
+    )
+    executable_path = (
+        str(Path(chrome_path).expanduser())
+        if chrome_path
+        else _default_chrome_executable_path()
+    )
 
     captured: dict[str, str] = {}
     captured_source = ""
@@ -1107,7 +1157,9 @@ def login_with_elal_browser(
         clean: dict[str, str] = {}
         _set_header(clean, "Authorization", auth)
         _set_header(clean, "Cookie", _get_header(headers, "Cookie"))
-        _set_header(clean, "User-Agent", _get_header(headers, "User-Agent") or DEFAULT_UA)
+        _set_header(
+            clean, "User-Agent", _get_header(headers, "User-Agent") or DEFAULT_UA
+        )
         captured = clean
         captured_source = source
         captured_url = url
@@ -1127,7 +1179,9 @@ def login_with_elal_browser(
                     '--remote-debugging-port=9222 --user-data-dir="$HOME/.config/itamx/elal-cdp-profile"`.'
                 ) from exc
             if not browser.contexts:
-                raise ElAlAwardAuthError(f"No Chrome browser context available at {cdp_url}")
+                raise ElAlAwardAuthError(
+                    f"No Chrome browser context available at {cdp_url}"
+                )
             context = browser.contexts[0]
             page = context.new_page()
         else:
@@ -1144,7 +1198,9 @@ def login_with_elal_browser(
 
         def booking_cookie_header() -> str | None:
             try:
-                return _cookie_header_from_browser_cookies(context.cookies([ELAL_BASE_URL]))
+                return _cookie_header_from_browser_cookies(
+                    context.cookies([ELAL_BASE_URL])
+                )
             except PlaywrightError:
                 return None
 
@@ -1217,7 +1273,9 @@ def login_with_elal_browser(
                     phone=phone,
                 )
             except PlaywrightError as exc:
-                raise ElAlAwardAuthError(f"EL AL browser login automation failed: {exc}") from exc
+                raise ElAlAwardAuthError(
+                    f"EL AL browser login automation failed: {exc}"
+                ) from exc
 
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline and not captured:

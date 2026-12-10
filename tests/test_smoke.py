@@ -118,7 +118,17 @@ def test_show_list(fake_matrix):
 def test_show_json(fake_matrix):
     result = runner.invoke(
         app,
-        ["show", "TLV", "SFO", "2026-05-18", "2026-05-24", "--rank", "1", "--output", "json"],
+        [
+            "show",
+            "TLV",
+            "SFO",
+            "2026-05-18",
+            "2026-05-24",
+            "--rank",
+            "1",
+            "--output",
+            "json",
+        ],
     )
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
@@ -163,8 +173,17 @@ def test_flex_text(fake_matrix):
 def test_flex_json(fake_matrix):
     result = runner.invoke(
         app,
-        ["flex", "TLV", "SFO", "2026-05-01", "2026-05-08",
-         "--duration", "6", "--output", "json"],
+        [
+            "flex",
+            "TLV",
+            "SFO",
+            "2026-05-01",
+            "2026-05-08",
+            "--duration",
+            "6",
+            "--output",
+            "json",
+        ],
     )
     assert result.exit_code == 0, result.output
     # CliRunner mixes stderr into stdout; the progress line is on stderr.
@@ -181,9 +200,12 @@ def test_multi(fake_matrix):
         app,
         [
             "multi",
-            "--leg", "TLV:LHR:2026-08-05",
-            "--leg", "LHR:CDG:2026-08-10",
-            "--leg", "CDG:TLV:2026-08-15",
+            "--leg",
+            "TLV:LHR:2026-08-05",
+            "--leg",
+            "LHR:CDG:2026-08-10",
+            "--leg",
+            "CDG:TLV:2026-08-15",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -264,7 +286,9 @@ def test_airlines_resolve():
 def test_fleet_hint_ly():
     from itamx import fleet_hints
 
-    assert fleet_hints.hint_for("LY", "Boeing 787-9", has_w=True, has_j=True) is not None
+    assert (
+        fleet_hints.hint_for("LY", "Boeing 787-9", has_w=True, has_j=True) is not None
+    )
     assert "V.1" in fleet_hints.hint_for("LY", "Boeing 787-9", has_w=True, has_j=True)
     assert "V.2" in fleet_hints.hint_for("LY", "Boeing 787-9", has_w=False, has_j=True)
     assert fleet_hints.hint_for("LY", "Boeing 787-9", has_w=False, has_j=False) is None
@@ -352,7 +376,9 @@ def test_matrix_error_payload_is_reported_and_not_cached(
         )
     else:
         result = core.execute_date_search(
-            core.DateSearchParams(**common, start_date="2026-05-18", end_date="2026-05-19")
+            core.DateSearchParams(
+                **common, start_date="2026-05-18", end_date="2026-05-19"
+            )
         )
 
     assert result["success"] is False
@@ -385,4 +411,5 @@ def test_keyfetch_rejects_malformed(monkeypatch):
     # Falls through env (rejected as malformed) → cache (empty) → live (offline)
     # → fallback. We just verify it returns something matching the AIza pattern.
     import re
+
     assert re.fullmatch(r"AIza[0-9A-Za-z_-]{35}", keyfetch.get_api_key())

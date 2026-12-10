@@ -351,6 +351,7 @@ class MatrixClient:
         # Cache check: skip when cache_ttl=0 (explicit bypass).
         if cache_ttl != 0:
             from itamx import cache as _cache
+
             ttl = cache_ttl if cache_ttl is not None else _cache.DEFAULT_TTL_SECONDS
             hit = _cache.get(body, ttl=ttl)
             if hit is not None:
@@ -361,6 +362,7 @@ class MatrixClient:
 
         if cache_ttl != 0:
             from itamx import cache as _cache
+
             _cache.put(body, resp)
 
         return resp

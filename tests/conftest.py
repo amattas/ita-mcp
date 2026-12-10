@@ -50,7 +50,9 @@ SEARCH_RESPONSE = {
                         },
                     ],
                 },
-                "pricings": [{"ext": {"pax": {"adults": 1}}, "displayPrice": "USD500.00"}],
+                "pricings": [
+                    {"ext": {"pax": {"adults": 1}}, "displayPrice": "USD500.00"}
+                ],
             }
         ],
     },
@@ -150,9 +152,11 @@ DETAIL_RESPONSE = {
 LOCATIONS_RESPONSE = {
     "locations": [
         {
-            "code": "TLV", "type": "airport",
+            "code": "TLV",
+            "type": "airport",
             "displayName": "Tel Aviv-Yafo Ben Gurion International, Israel (TLV)",
-            "cityCode": "TLV", "cityName": "Tel Aviv-Yafo",
+            "cityCode": "TLV",
+            "cityName": "Tel Aviv-Yafo",
             "latLng": {"latitude": 32.0, "longitude": 34.9},
         }
     ]
@@ -169,6 +173,7 @@ def isolated_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("ITAMX_API_KEY", "AIzaTestTestTestTestTestTestTestTest000")
     # Reset any in-process cache from prior tests
     from itamx import keyfetch
+
     keyfetch.reset_cache()
     yield
 
