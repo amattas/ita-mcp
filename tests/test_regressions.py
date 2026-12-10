@@ -153,6 +153,40 @@ class RegressionTests(unittest.TestCase):
                 execute_flight_detail(FlightDetailParams(**trip, sort=sort, rank=1))
                 self.assertEqual(detail.call_args.args[1], order[0])
 
+    def test_search_options_share_search_and_detail_values(self) -> None:
+        options = SearchOptions(
+            cabin="FIRST",
+            max_stops=2,
+            page_size=25,
+            sorts="price",
+            currency="USD",
+            sales_city="NYC",
+        )
+
+        self.assertEqual(
+            options.search_kwargs(),
+            {
+                "cabin": "FIRST",
+                "max_stops": 2,
+                "page_size": 25,
+                "change_of_airport": True,
+                "currency": "USD",
+                "sales_city": "NYC",
+                "sorts": "price",
+            },
+        )
+        self.assertEqual(
+            options.detail_kwargs(),
+            {
+                "cabin": "FIRST",
+                "max_stops": 2,
+                "change_of_airport": True,
+                "currency": "USD",
+                "sales_city": "NYC",
+                "sorts": "price",
+            },
+        )
+
     def test_parse_weekdays_accepts_known_values(self) -> None:
         self.assertEqual(parse_weekdays("sun, MON"), {6, 0})
         self.assertIsNone(parse_weekdays(""))
