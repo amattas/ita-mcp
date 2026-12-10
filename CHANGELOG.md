@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - **Breaking:** the project is an MCP server only. The `itamx` CLI (every command,
   including `watch`, `mcp-config` and `cache`), El Al award search and its login flows,
