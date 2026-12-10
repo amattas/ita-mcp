@@ -291,17 +291,24 @@ The URL has no trailing slash; `/mcp/` returns 404. A wrong key or hash anywhere
 never the path.
 
 **Without a key (local only).** The server is unauthenticated at
-`http://127.0.0.1:8000/mcp` and serves only on loopback: requests with a non-loopback
-`Host` get 421, a foreign `Origin` gets 403, and a non-loopback `HOST` without a key
-refuses to start (exit 1).
+`http://127.0.0.1:8000/mcp` and serves only on loopback. A Host/Origin guard covers
+every path, `/app/health` and unknown paths included: a `Host` that is not loopback
+or the bound address gets 421, and a foreign or `null` `Origin` gets 403. A
+non-loopback `HOST` without a key refuses to start (exit 1). With a key there is no
+Host/Origin guard, so a reverse proxy can forward the public `Host`.
 
-`GET /app/health` is public and returns the status, server name and version.
+`GET /app/health` is public (without a key, behind the guard above) and returns the
+status, server name and version.
+
+Before logging the endpoint the server test-binds every address `HOST` resolves to
+on `PORT`; if one cannot be bound (address not configured, port in use, name that
+does not resolve) it exits 1 with `Cannot listen on HOST=... PORT=...: <reason>`.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `MCP_API_KEY` | unset | ASCII letters, digits, `-` and `_`; under 16 characters logs a warning. Generate with `openssl rand -hex 32` |
+| `MCP_API_KEY` | unset | ASCII letters, digits, `-` and `_`; under 16 characters logs a warning, and under 8 the key is not masked in logs (the hash still is). Generate with `openssl rand -hex 32` |
 | `MD5_SALT` | empty | Salt for the path hash. Empty means an unsalted hash and logs a warning. Generate with `openssl rand -hex 16` |
-| `HOST` | `127.0.0.1` | The container image sets `0.0.0.0` |
+| `HOST` | `127.0.0.1` | The container image sets `0.0.0.0`. Surrounding whitespace is trimmed and blank means the default; one pair of brackets around an IPv6 literal is removed (`[::1]` binds `::1`). Without a key: `127.0.0.0/8`, `::1` or `localhost` (any case); `[[::1]]`, IPv4-mapped (`::ffff:127.0.0.1`) and zone-scoped (`::1%lo0`) spellings are refused |
 | `PORT` | `8000` | |
 | `DEBUG` | `false` | |
 | `ITAMX_CACHE_DIR` | `~/.cache/itamx` | The container image uses `/data/cache` |

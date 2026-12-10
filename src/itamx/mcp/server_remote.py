@@ -3,8 +3,9 @@
 Ported from the sibling obsidian-mcp server (``src/server_remote.py``). With
 ``MCP_API_KEY`` set, MCP is served only at
 ``/app/{MCP_API_KEY}/{sha256(MD5_SALT + MCP_API_KEY)}/mcp``; ``/app/health`` is
-public. Without a key the server is unauthenticated at ``/mcp`` and refuses to
-start unless it binds a loopback address.
+public. Without a key the server is unauthenticated at ``/mcp``, refuses to start
+unless it binds a loopback address, and answers a non-loopback Host (421) or a
+foreign Origin (403) on every path, health included.
 
 Designed to run behind a TLS-terminating gateway when exposed beyond loopback.
 """
@@ -17,6 +18,7 @@ import ipaddress
 import logging
 import os
 import re
+import socket
 import urllib.parse
 from collections.abc import Mapping
 from typing import Any
@@ -24,6 +26,7 @@ from typing import Any
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
+from fastmcp.server.http import HostOriginGuardMiddleware
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -53,6 +56,11 @@ _STRIPPED_HEADERS = ("server", "x-powered-by")
 # ASCII letters and digits, '-' and '_', with at least one letter or digit.
 _API_KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]*[A-Za-z0-9][A-Za-z0-9_-]*")
 _MIN_KEY_LENGTH = 16
+# Secrets shorter than this are not masked in logs. Matching is case-insensitive, so
+# a key such as "info" or "session" would rewrite ordinary words in every line; a key
+# that short offers little secrecy anyway, and the 64-character hash, the half of the
+# path a leaked key does not give away when MD5_SALT is set, is always masked.
+_MIN_REDACTED_LENGTH = 8
 
 
 def compute_api_key_hash(api_key: str, md5_salt: str = "") -> str:
@@ -75,20 +83,53 @@ def validate_api_key(api_key: str) -> None:
             "'-' and '_' (for example: openssl rand -hex 32)."
         )
     if len(api_key) < _MIN_KEY_LENGTH:
+        unmasked = len(api_key) < _MIN_REDACTED_LENGTH
         logger.warning(
             "MCP_API_KEY is too short. Use at least 32 random characters "
-            "(for example: openssl rand -hex 32)."
+            "(for example: openssl rand -hex 32).%s",
+            (
+                f" Log redaction is disabled for a key under {_MIN_REDACTED_LENGTH} "
+                "characters (the path hash is still redacted)."
+                if unmasked
+                else ""
+            ),
         )
 
 
+def normalize_host(host: str) -> str:
+    """The bind address for ``HOST``: surrounding whitespace is trimmed, one pair of
+    brackets around an IPv6 literal is removed (``[::1]`` -> ``::1``) and
+    ``localhost`` is lowercased; anything else is kept. Idempotent."""
+    host = host.strip()
+    if host.startswith("[") and host.endswith("]"):
+        inner = host[1:-1]
+        try:
+            return inner if ipaddress.ip_address(inner).version == 6 else host
+        except ValueError:
+            return host
+    return "localhost" if host.lower() == "localhost" else host
+
+
 def is_loopback_host(host: str) -> bool:
-    """True for ``localhost`` and loopback IP literals (127.0.0.0/8, ::1)."""
-    if host.lower() == "localhost":
+    """True if ``normalize_host(host)`` is ``localhost`` or a bindable loopback literal.
+
+    Accepts 127.0.0.0/8 and ``::1``. Refuses IPv4-mapped (``::ffff:127.0.0.1``; an
+    IPv6-only socket cannot bind it) and zone-scoped (``::1%lo0``; the zone must name
+    a real interface on Linux) spellings, so a host that passes this check does not
+    then fail to bind in uvicorn.
+    """
+    host = normalize_host(host)
+    if host == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
+        address = ipaddress.ip_address(host)
     except ValueError:
         return False
+    if isinstance(address, ipaddress.IPv6Address) and (
+        address.scope_id is not None or address.ipv4_mapped is not None
+    ):
+        return False
+    return address.is_loopback
 
 
 _REDACTED = "[REDACTED]"
@@ -103,22 +144,39 @@ _REQUEST_LINE_TARGET = {
     '%s - "WebSocket %s" 403': 1,
     '%s - "WebSocket %s" %d': 1,
 }
-# Scope keys (the scope uvicorn.asgi logs at trace level): the path keys follow the
-# allowlist; the others are always replaced, whatever they hold.
+# An ASGI connection scope (a mapping whose "type" is one of these; uvicorn.asgi logs
+# it at trace level) carries the raw request target, and near misses of the key
+# (truncated, case-changed) are not caught by masking the exact secrets. Its path keys
+# follow the allowlist; the query string, root path and headers (Referer, Host) are
+# always replaced, whatever they hold. Any other mapping is masked by content.
+_SCOPE_TYPES = ("http", "websocket")
 _SCOPE_PATH_KEYS = frozenset({"path", "raw_path"})
 _SCOPE_HIDDEN_KEYS = frozenset({"query_string", "root_path", "headers"})
 _MAX_DECODES = 3
 
 
 def _public_or_redacted(value: object) -> object:
-    """value if it is an allowlisted target, else the redaction marker (same type)."""
+    """value if it is an allowlisted target, else the redaction marker (same type).
+
+    Only str and bytes can be allowlisted, so an unhashable value cannot raise here.
+    """
     if isinstance(value, bytes):
         return value if value.decode("latin-1") in _PUBLIC_TARGETS else b"[REDACTED]"
-    return value if value in _PUBLIC_TARGETS else _REDACTED
+    if isinstance(value, str) and value in _PUBLIC_TARGETS:
+        return value
+    return _REDACTED
 
 
 def _hidden(value: object) -> object:
     return b"[REDACTED]" if isinstance(value, bytes) else _REDACTED
+
+
+def _render(value: object) -> str | None:
+    """str(value), or None when its __str__ raises."""
+    try:
+        return str(value)
+    except Exception:
+        return None
 
 
 class _SecretRedactingFilter(logging.Filter):
@@ -126,17 +184,19 @@ class _SecretRedactingFilter(logging.Filter):
 
     Allowlist, not pattern matching: the request target in uvicorn's request lines
     (access log; websocket lines on uvicorn.error) and the ``path``/``raw_path`` of a
-    logged scope (uvicorn.asgi at trace level) are printed only if the raw target
-    is exactly ``/app/health``; anything else, in any encoding, case or shape,
-    becomes ``[REDACTED]``. The scope's query string, root path and headers are
-    always replaced. Arguments keep their position and type, so uvicorn's
+    logged ASGI scope (uvicorn.asgi at trace level) are printed only if the raw
+    target is exactly ``/app/health``; anything else, in any encoding, case, shape
+    or type, becomes ``[REDACTED]``. The scope's query string, root path and headers
+    are always replaced. Arguments keep their position and type, so uvicorn's
     AccessFormatter can still unpack client/method/path/version/status.
 
-    Free text (other messages, exception text) has no structure to allowlist: there
-    the exact key and hash are masked, case-insensitively and after up to three
-    percent-decodes. If one survives in the formatted message (split across
-    arguments, or produced by a ``%r`` repr) the record is flattened to its masked
-    message.
+    Everything else (other messages and arguments, mappings that are not a scope,
+    exception and stack text) has no structure to allowlist: there the exact key and
+    hash are masked, case-insensitively and after up to three percent-decodes, in
+    whatever the value renders to. If one survives in the formatted message (split
+    across arguments, or produced by a ``%r`` repr) the record is flattened to its
+    masked message. Redaction never raises on an argument's type or value; a message
+    that cannot be rendered is replaced by a placeholder naming its type.
     """
 
     def __init__(self) -> None:
@@ -145,7 +205,12 @@ class _SecretRedactingFilter(logging.Filter):
         self._pattern = re.compile(r"(?!)")  # matches nothing until add()
 
     def add(self, *values: str) -> None:
-        self._secrets.update(value for value in values if value)
+        """Mask these values; those under _MIN_REDACTED_LENGTH are ignored."""
+        self._secrets.update(
+            value for value in values if len(value) >= _MIN_REDACTED_LENGTH
+        )
+        if not self._secrets:
+            return  # an empty alternation would match everywhere
         alternatives = sorted(self._secrets, key=len, reverse=True)
         self._pattern = re.compile(
             "|".join(re.escape(value) for value in alternatives), re.IGNORECASE
@@ -170,12 +235,14 @@ class _SecretRedactingFilter(logging.Filter):
         return masked
 
     def _redact_mapping(self, mapping: Mapping[Any, object]) -> dict[Any, object]:
-        """A scope or ASGI message: allowlist the path, hide query/root/headers."""
+        """An ASGI scope: allowlist the path, hide query/root/headers. Any other
+        mapping: mask each value by content, whatever its key."""
+        scope = mapping.get("type") in _SCOPE_TYPES
         redacted: dict[Any, object] = {}
         for key, item in mapping.items():
-            if key in _SCOPE_PATH_KEYS:
+            if scope and key in _SCOPE_PATH_KEYS:
                 redacted[key] = _public_or_redacted(item)
-            elif key in _SCOPE_HIDDEN_KEYS:
+            elif scope and key in _SCOPE_HIDDEN_KEYS:
                 redacted[key] = _hidden(item)
             else:
                 redacted[key] = self._redact_arg(item)
@@ -192,10 +259,12 @@ class _SecretRedactingFilter(logging.Filter):
         if value is None or isinstance(value, (int, float)):
             return value
         if isinstance(value, Mapping):
-            return self._redact_mapping(value)
-        try:
-            text = str(value)
-        except Exception:  # an unprintable arg: the final check below decides
+            try:
+                return self._redact_mapping(value)
+            except Exception:  # an odd mapping: mask what it renders to instead
+                pass
+        text = _render(value)
+        if text is None:  # unprintable: getMessage() fails too and filter() flattens
             return value
         masked = self._mask(text)
         return value if masked == text else masked
@@ -211,17 +280,23 @@ class _SecretRedactingFilter(logging.Filter):
                 redacted[target] = _public_or_redacted(args[target])
             record.args = tuple(redacted)
         elif isinstance(args, Mapping):
-            record.args = self._redact_mapping(args)
+            # Normally stays a mapping; if it renders to masked text instead, the
+            # "%(name)s" lookup fails below and the record is flattened.
+            record.args = self._redact_arg(args)
         if isinstance(msg, str):
             # The format string is never percent-decoded: "%de" is a placeholder.
             record.msg = self._pattern.sub(_REDACTED, msg)
         try:
             message: str | None = record.getMessage()
-        except Exception:  # a redacted arg no longer fits its placeholder
+        except Exception:  # an arg does not fit its placeholder, or msg is unprintable
             message = None
-        if message is None or self._leaks(message):
-            record.msg = self._mask(str(record.msg) if message is None else message)
-            record.args = ()
+        if message is None:
+            text = _render(record.msg)
+            if text is None:
+                text = f"[unprintable log message: {type(record.msg).__qualname__}]"
+            record.msg, record.args = self._mask(text), ()
+        elif self._leaks(message):
+            record.msg, record.args = self._mask(message), ()
         if record.exc_info:
             text = record.exc_text or logging.Formatter().formatException(
                 record.exc_info
@@ -229,6 +304,8 @@ class _SecretRedactingFilter(logging.Filter):
             masked = self._mask(text)
             if masked != text:
                 record.exc_text, record.exc_info = masked, None
+        if isinstance(record.stack_info, str):
+            record.stack_info = self._mask(record.stack_info)
         return True
 
 
@@ -244,7 +321,14 @@ class _RedactingRecordFactory:
     after startup (fastmcp's configure_logging, uvicorn's dictConfig). Every record a
     ``Logger`` creates passes through the record factory, so redacting here covers
     all loggers and handlers, present and future, in this process. ``extra`` fields
-    are set after the factory runs; no handler configured here formats them.
+    are set after the factory runs; no handler configured here formats them. For the
+    same reason a record built by ``logging.makeLogRecord`` (attributes copied in
+    after the factory, as socket/queue log receivers do) is not redacted; nothing in
+    this process builds records that way.
+
+    Redaction itself does not raise on any argument or message; the fail-closed
+    fallback below is a last resort for a malformed record (for example an
+    ``exc_info`` that cannot be formatted).
     """
 
     def __init__(self, base: Any) -> None:
@@ -327,14 +411,9 @@ def create_app(
         )
         mount_path = ""
 
-    # Without a key, FastMCP's Host/Origin guard ("auto": enforced when the socket is
-    # loopback) blocks DNS-rebinding requests from browsers. With a key the path
-    # secret already does, and the guard would reject a local reverse proxy that
-    # forwards the public Host header.
-    mcp_app = mcp.http_app(
-        stateless_http=True,
-        host_origin_protection=False if api_key else "auto",
-    )
+    # FastMCP's own Host/Origin guard stays off: without a key the guard wraps the
+    # whole app instead (below), so it covers health and the 404 handler too.
+    mcp_app = mcp.http_app(stateless_http=True, host_origin_protection=False)
     # A trailing-slash redirect would echo the key and hash in a Location header.
     mcp_app.router.redirect_slashes = False
 
@@ -346,9 +425,18 @@ def create_app(
         redirect_slashes=False,  # see above: no Location header with the secrets
         lifespan=mcp_app.lifespan,  # REQUIRED: runs the MCP session manager
     )
+    if not api_key:
+        # DNS-rebinding guard for the keyless (loopback-only) server: a Host that is
+        # not loopback or the bound address gets 421, a foreign or "null" Origin 403,
+        # on every path. "strict" because a keyless server always binds loopback.
+        # With a key the path secret covers this, and the guard would reject a local
+        # reverse proxy that forwards the public Host header.
+        app.add_middleware(HostOriginGuardMiddleware, mode="strict")
+    # Added last, so outermost: the guard's 421/403 carry the headers too.
     app.add_middleware(SecurityHeadersMiddleware)
 
-    # Public and unauthenticated: no secret, path, pid or error text.
+    # Public and unauthenticated (keyless: behind the Host/Origin guard like the rest
+    # of the app): no secret, path, pid or error text.
     @app.get(HEALTH_PATH)
     async def health_check() -> dict[str, str]:
         return {"status": "healthy", "server": mcp.name, "version": __version__}
@@ -397,13 +485,46 @@ def _port_from_env() -> int:
     return port
 
 
+def _check_bindable(host: str, port: int) -> None:
+    """Exit 1 unless every address ``host`` resolves to can be bound on ``port``.
+
+    uvicorn binds the same getaddrinfo results the same way (asyncio/uvloop:
+    SO_REUSEADDR on POSIX, IPv6-only for AF_INET6) and would fail later with a
+    traceback or another exit status; checking first keeps every refusal to start at
+    exit 1 with one message, for example for a 127.x address no interface carries
+    (macOS), a port in use, a name that does not resolve, or a DNS label over 63
+    characters (a UnicodeError from the IDNA codec). Each test socket is closed
+    before this returns or exits.
+    """
+    try:
+        infos = socket.getaddrinfo(
+            host, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE
+        )
+        for family, kind, proto, _, address in infos:
+            with socket.socket(family, kind, proto) as sock:
+                if os.name == "posix":
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6 and hasattr(socket, "IPV6_V6ONLY"):
+                    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                sock.bind(address)
+    except (OSError, ValueError) as exc:  # UnicodeError is a ValueError
+        reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc)
+        raise SystemExit(
+            f"Cannot listen on HOST={host!r} PORT={port}: "
+            f"{reason or exc.__class__.__name__}."
+        ) from None
+
+
 def run() -> None:
     """Serve MCP over streamable HTTP, configured from the environment."""
     _configure_logging()
-    host = os.getenv("HOST") or DEFAULT_HOST
+    # Normalised exactly once: the loopback check, the pre-bind check, the logged
+    # URLs and uvicorn all use this value. Blank (or whitespace) means the default.
+    host = normalize_host(os.getenv("HOST") or "") or DEFAULT_HOST
     port = _port_from_env()
     api_key = os.getenv("MCP_API_KEY") or None
     app = create_app(api_key, os.getenv("MD5_SALT", ""), host=host)
+    _check_bindable(host, port)
 
     display_host = f"[{host}]" if ":" in host else host
     base = f"http://{display_host}:{port}"

@@ -8,6 +8,12 @@ Project-specific decisions, newest first. Treat each as final unless superseded 
   sibling MCP servers, in its obsidian-mcp variant: MCP is served only at
   `/app/{MCP_API_KEY}/{sha256_hex(MD5_SALT + MCP_API_KEY)}/mcp`, with `/app/health`
   public.
+- Without a key, fastmcp's `HostOriginGuardMiddleware` (`mode="strict"`) wraps the
+  whole app, inside only the security-headers middleware, and the MCP app's own
+  guard is off (`host_origin_protection=False`), so `/app/health` and the 404 handler
+  are covered too. With a key there is no guard (a reverse proxy forwards the public
+  `Host`) and health is public. This whole-app keyless guard is the fleet standard,
+  shared with the sibling servers.
 - **Rejected:** OAuth.
 
 ## 2026-12-09: Without MCP_API_KEY, HTTP serves only on loopback
@@ -19,8 +25,11 @@ Project-specific decisions, newest first. Treat each as final unless superseded 
 
 ## 2026-12-09: MCP stack aligned with the sibling servers
 
-- **Decision:** the `mcp` extra uses `fastmcp>=4.1.3` with FastAPI for the HTTP
+- **Decision:** the `mcp` extra uses `fastmcp>=4.2.7` with FastAPI for the HTTP
   transport, as the sibling servers do. The Python floor stays `>=3.12`.
+- The floor is 4.2.7, shared by all four sibling servers, because the keyless
+  Host/Origin guard relies on `host_origin_protection`, confirmed on 4.2.7 but not
+  on 4.1.3.
 
 ## 2026-12-09: MCP tool scope
 
