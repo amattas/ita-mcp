@@ -15,6 +15,11 @@
 - `docker-compose.yml` drops the `redis` service and `REDIS_PASSWORD`; it passes
   `DATABASE_URL` and `CACHE_BACKEND` through. The `redis` dependency is replaced by
   `psycopg[binary,pool]`.
+- Percent-encode special characters in the `DATABASE_URL` user name and password. An
+  unencoded `@` or `/` there would make libpq read part of the password as the host or
+  database, so the server logs an error and disables the cache; other unencoded
+  characters log a warning, and the startup line then omits the host and database.
+  The password is redacted from logs as libpq reads it and as URL parsers read it.
 - The coverage floor is lowered from 89% to 85%: the PostgreSQL paths of the shared
   module run only when `TEST_DATABASE_URL` points at a scratch database.
 

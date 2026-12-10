@@ -17,7 +17,7 @@ An ITA Matrix airfare search **Model Context Protocol (MCP) server** with six re
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Optional PostgreSQL response cache |
+| `DATABASE_URL` | Optional PostgreSQL response cache. Percent-encode special characters in the password; an unencoded `@` or `/` there disables the cache. Its password is redacted from logs (8 characters or more) |
 | `CACHE_BACKEND` | `memory` for a process-local cache; takes precedence over `DATABASE_URL`. Neither set: no caching |
 | `CACHE_TTL_SEARCH`, `CACHE_TTL_MATRIX_KEY` | Cache TTLs (3600 s, 30 days; 0 disables either) |
 | `MATRIX_API_KEY` | Matrix's public web key; fetched when unset |

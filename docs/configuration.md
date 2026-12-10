@@ -24,7 +24,7 @@ every search goes to Matrix.
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | unset | PostgreSQL URL of the cache database, e.g. `postgresql://ita_mcp:<password>@<host>:5432/ita_mcp?sslmode=require`. A URL that libpq cannot parse logs an error (without the URL) and leaves the cache permanently empty. The URL, user and password are redacted from every log record; a password under 8 characters cannot be and logs a warning at startup |
+| `DATABASE_URL` | unset | PostgreSQL URL (or libpq `key=value` string) of the cache database, e.g. `postgresql://ita_mcp:<password>@<host>:5432/ita_mcp?sslmode=require`. Percent-encode special characters in the user name and password (`@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F`, `%` as `%25`); a hex password (`openssl rand -hex 24`) needs none. An unencoded `@` or `/` there would make libpq read part of the password as the host or database, so the server logs an error and disables the cache; other unencoded characters log a warning. A string libpq cannot parse logs an error (without the URL) and disables the cache. The password is redacted from every log record (see [Logging](authentication.md#logging)); a password under 8 characters cannot be and logs a warning at startup |
 | `CACHE_BACKEND` | unset | `memory` for a process-local cache (local development); takes precedence over `DATABASE_URL` |
 | `CACHE_TTL_SEARCH` | `3600` | Seconds an identical Matrix search is answered from the cache; `0` disables response caching. A negative or non-numeric value logs a warning and uses the default. Read once at startup |
 | `CACHE_TTL_MATRIX_KEY` | `2592000` (30 days) | Seconds the Matrix web key is kept in the cache; `0` keeps it out of the cache (process memory only). Negative or non-numeric values log a warning and use the default. Read once at startup |
@@ -50,12 +50,12 @@ The web key is resolved once per process and then held in memory: `MATRIX_API_KE
 
 ### When the cache fails
 
-The cache never fails a tool call. Any database error (unreachable, timeout, authentication, missing privilege, an unreadable value) is logged (at most once a minute per operation, naming the error type), the search goes to Matrix, and the server does not try the database again for 30 seconds.
+The cache never fails a tool call. Any database error (unreachable, timeout, authentication, missing privilege) is logged (at most once a minute per operation, naming the error type), the search goes to Matrix, and the server does not try the database again for 30 seconds. A cached value that is not valid JSON is logged the same way and treated as a miss (the fresh result overwrites it), without the 30-second pause.
 
 ## Security notes
 
 - **Key in the URL**: the API key and its hash are part of the endpoint path. Use HTTPS only, keep access logs off, and make sure proxies in front do not log paths. The server disables uvicorn's access log and redacts the key and hash from every log record in the process (see [Authentication](authentication.md#logging)).
-- **Database password**: put it in `DATABASE_URL` from your secrets manager; the server redacts it from logs. Use a private address with `sslmode=require` (or `verify-full`). Cached responses are fare data only, but give the service its own database and user.
+- **Database password**: put it in `DATABASE_URL` from your secrets manager; the server redacts it from logs if it is at least 8 characters long. Use a long random password (`openssl rand -hex 24` needs no percent-encoding) and a private address with `sslmode=require` (or `verify-full`). Cached responses are fare data only, but give the service its own database and user.
 - **DEBUG logging is not for production**: with `DEBUG=true`, libraries log request and response detail, and anything a client puts into a tool argument can end up in the log.
 - **Only `src.server_remote` authenticates.** Serving `src.server:mcp` through any other runner (for example `fastmcp run ... --transport http --host 0.0.0.0`) is unauthenticated.
 - **The tools are read-only** and reach only Matrix; still, treat the endpoint URL as a credential, since anyone holding it can spend your Matrix query budget.
