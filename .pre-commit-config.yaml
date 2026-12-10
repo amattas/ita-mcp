@@ -12,7 +12,7 @@ repos:
       - id: end-of-file-fixer
       - id: trailing-whitespace
   - repo: https://github.com/PyCQA/bandit
-    rev: 1.7.9
+    rev: 1.9.4  # same as the bandit pin in the [dev] extra (CI)
     hooks:
       - id: bandit
         name: bandit (security)

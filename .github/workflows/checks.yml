@@ -38,6 +38,12 @@ jobs:
     with:
       python-versions: '["3.14"]'
       extra-lint: bandit -q -r src
+      # The image installs uv.lock with `uv sync --locked`: fail here, not in the image
+      # build, when pyproject.toml changed without `uv lock` (e.g. a Dependabot pip PR).
+      # uv is pinned to the Dockerfile's version.
+      extra-checks: |
+        python -m pip install --quiet uv==0.13.13
+        uv lock --check
       build: false
       audit: strict
 

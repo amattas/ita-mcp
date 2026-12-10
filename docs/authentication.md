@@ -33,7 +33,16 @@ This protects the keyless server against DNS rebinding from a browser on the sam
 
 ## Responses
 
-Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, a `default-src 'none'` Content Security Policy, and no `Server` header.
+Every response carries these headers, and no `Server` or `X-Powered-By` header:
+
+| Header | Value |
+|---|---|
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `X-XSS-Protection` | `1; mode=block` |
+| `Referrer-Policy` | `no-referrer` |
+| `Cache-Control` | `no-store, no-cache, must-revalidate, private` |
+| `Content-Security-Policy` | `default-src 'none'` |
 
 ## Logging
 

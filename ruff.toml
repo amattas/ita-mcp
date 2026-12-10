@@ -6,6 +6,6 @@ extend-exclude = ["test_env", "site"]
 exclude = ["*.md"]
 
 [lint]
-# BLE001: MCP tool handlers and service boundaries deliberately catch Exception,
-# log it, and return an error payload so one failing feed/tool call cannot crash the server.
+# BLE001: MCP tool handlers, service boundaries and CLI sweeps deliberately catch
+# Exception and return or print an error, so one failing Matrix query cannot crash them.
 extend-ignore = ["BLE001"]

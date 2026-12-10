@@ -26,4 +26,4 @@ jobs:
       contents: write # the publish script pushes the gh-pages branch
     with:
       version: ${{ inputs.version }}
-      python-version: "3.14" # the API reference imports the code, which uses 3.14 syntax
+      python-version: "3.14" # the Python version Checks tests and the image runs

@@ -1,7 +1,10 @@
 # Standard Dependabot config (mattas-net security standard): monthly, 7-day cooldown,
 # one grouped PR per ecosystem. Security updates are separate and stay immediate.
-# uv: the image installs exactly uv.lock (uv sync --locked), so it is kept current
-# with pyproject.toml by the uv ecosystem.
+# pip is the ecosystem the standard requires for python-service (pyproject.toml and
+# requirements-docs.txt). uv is the extra ecosystem for uv.lock, the image's lock: it
+# is the only one that bumps locked transitive dependencies for the image. A pip PR
+# that changes pyproject.toml without uv.lock fails Checks (`uv lock --check`); run
+# `uv lock` on that branch.
 version: 2
 updates:
 - package-ecosystem: pip

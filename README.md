@@ -185,7 +185,7 @@ itamx flex SOURCE DESTINATION START_DATE END_DATE --airlines "Airline Name" --da
 
 ### Subprocess (any language)
 
-Every command supports machine-readable output (`-o json` or `-o csv`).
+The search and lookup commands (`search`, `flex`, `multi`, `lookup`, `airlines`, `elal-awards`, `elal-matrix`) take `-o json` or `-o csv`; `show` takes `-o json` or `-o raw`.
 Status text goes to stderr, so stdout stays a clean parse target:
 
 ```bash

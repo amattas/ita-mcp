@@ -25,7 +25,7 @@ itamx lookup "reykja"
 itamx airlines "lufthansa"
 ```
 
-Every command supports machine-readable output (`-o json` or `-o csv`). Status text goes to stderr, so stdout stays a clean parse target. Exit codes: `0` on success, `1` on a failed search or no matches. `itamx --help` lists every command; the README has the full CLI reference.
+The search and lookup commands (`search`, `flex`, `multi`, `lookup`, `airlines`, `elal-awards`, `elal-matrix`) take `-o json` or `-o csv`; `show` takes `-o json` or `-o raw`. Status text goes to stderr, so stdout stays a clean parse target. Exit codes: `0` on success, `1` on a failed search or no matches. `itamx --help` lists every command; the README has the full CLI reference.
 
 ## Connect an MCP client
 
