@@ -6,7 +6,8 @@
   replace `ci.yml`; Dependabot, CODEOWNERS, ruff (line length 88), strict mypy, bandit
   and a 65% coverage floor; a versioned Zensical documentation site in `docs/`.
 - `itamx flex` no longer crashes when a date's search fails with an empty error
-  message; the date is listed without a price.
+  message; the date is listed without a price and with the exception type where the
+  error message would be.
 - `__version__` falls back to `pyproject.toml` instead of `0.0.0` when the package is
   not installed.
 - `itamx-mcp-http` now uses path-secret authentication: with `MCP_API_KEY` (and
@@ -31,7 +32,6 @@
 - MCP `search_airlines` returns `success: false` with `error` instead of raising.
 - The `resource://itamx-mcp/configuration` resource lists the registered tools instead
   of a hand-kept list, and no longer exposes an HTTP endpoint URL.
-- CI runs the pytest suite in addition to `unittest discover`.
 - MCP `show_flight_details` rank N is now the Nth `search_flights` solution for every
   search `limit` (1-100): time sorts and `max_duration_hours` always fetch the same
   100-solution Matrix page instead of one sized by `limit` or `rank`. `rank` is capped
@@ -67,7 +67,7 @@
   example `127.0.0.2` on macOS), a port in use, a name that does not resolve or a DNS
   label over 63 characters now exits 1 with `Cannot listen on HOST=... PORT=...:
   <reason>` and no traceback.
-- The Docker image installs the dependency set locked in `uv.lock` (`uv sync --frozen`,
+- The Docker image installs the dependency set locked in `uv.lock` (`uv sync --locked`,
   hash-checked) instead of resolving `.[mcp]` at build time.
 - Fixed `sort="price"` (the MCP default), `departureTime` and `arrivalTime` returning no
   results: Matrix only accepts `default` and `duration`, so the client now sends those and

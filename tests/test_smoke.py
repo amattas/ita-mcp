@@ -182,7 +182,10 @@ def test_flex_reports_a_failed_date_whose_error_has_no_message(monkeypatch):
         ["flex", "TLV", "SFO", "2026-05-01", "2026-05-01", "--output", "json"],
     )
     assert result.exit_code == 0, result.output
-    assert '"price": null' in result.output
+    # A failed date shows its error where the carriers go, like a failure with a
+    # message; with no message, the exception type. A no-fare date has carriers null.
+    rows = json.loads(result.output[result.output.index("[") :])
+    assert [(r["price"], r["carriers"]) for r in rows] == [(None, "RuntimeError")]
 
 
 def test_flex_json(fake_matrix):

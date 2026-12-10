@@ -1107,8 +1107,8 @@ def flex(
                             slices,
                         )
             return dep, ret, resp, cabin_avail, None
-        except Exception as e:
-            return dep, ret, None, None, str(e)
+        except Exception as e:  # shown in place of the carriers; never blank
+            return dep, ret, None, None, str(e) or type(e).__name__
 
     # row tuple: (dep, ret, price_float, displayPrice, carriers, cabin_tag, flight_map)
     rows: list[
