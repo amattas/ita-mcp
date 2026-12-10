@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:8.2.3-alpine
+    image: redis:8.12.0-alpine
     # Cache only: no RDB/AOF persistence, bounded memory with LRU eviction. The
     # password comes from the environment, never from this file.
     command:
