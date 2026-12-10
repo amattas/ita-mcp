@@ -21,6 +21,8 @@ dependencies = [
     "pydantic>=2.14.1",
     # Matrix JSON API client
     "httpx>=0.28.1",
+    # Optional response cache (REDIS_URL); sync client, the Matrix calls are sync
+    "redis>=8.2.0",
     # Production event loop and HTTP parser (uvicorn --loop uvloop --http httptools)
     "uvloop>=0.23.0",
     "httptools>=0.9.0",
@@ -40,6 +42,8 @@ dev = [
     "ruff==0.17.2",
     "mypy==2.4.0",
     "bandit==1.9.4",
+    # In-process Redis for the cache tests (no server, no network)
+    "fakeredis==2.41.0",
     # tests/docs exercise scripts/publish_versioned_docs.py, which reads mkdocs YAML
     "pyyaml==6.0.3",
 ]

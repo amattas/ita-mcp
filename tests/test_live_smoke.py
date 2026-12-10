@@ -5,7 +5,7 @@ import unittest
 from src.services.matrix import MatrixClient, Slice
 
 
-@unittest.skipUnless(os.getenv("ITAMX_LIVE") == "1", "set ITAMX_LIVE=1 to hit Matrix")
+@unittest.skipUnless(os.getenv("MATRIX_LIVE") == "1", "set MATRIX_LIVE=1 to hit Matrix")
 class LiveSmokeTests(unittest.TestCase):
     def test_lookup_search_and_detail(self) -> None:
         depart_date = (dt.date.today() + dt.timedelta(days=90)).isoformat()

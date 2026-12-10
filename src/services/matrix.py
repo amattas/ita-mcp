@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import httpx
 
+from .cache import get_cache, search_key, search_ttl
 from .keyfetch import get_api_key
 
 BATCH_URL = "https://content-alkalimatrix-pa.googleapis.com/batch"
@@ -319,7 +320,6 @@ class MatrixClient:
         currency: str | None = None,
         sales_city: str | None = None,
         sorts: str = "default",
-        cache_ttl: int | None = None,
     ) -> dict[str, Any]:
         """Run a search. Returns the raw JSON response dict.
 
@@ -329,9 +329,10 @@ class MatrixClient:
                  cheapest-first) or "duration", so "price", "departureTime" and
                  "arrivalTime" are sent as "default" and the caller must re-sort
                  the returned page client-side (see `services.flights.sorted_solutions`).
-        `cache_ttl`: if set (seconds), check the on-disk cache first and store
-                 fresh responses. Set 0 to skip the cache entirely. Default None
-                 uses the cache module's DEFAULT_TTL_SECONDS.
+
+        With `REDIS_URL` set, an identical request made within `CACHE_TTL_SEARCH`
+        seconds is answered from Redis (see `services.cache`); a Redis error only
+        means the search goes to Matrix.
 
         Raises `MatrixAPIError` when Matrix returns an error payload; such
         payloads are never cached.
@@ -349,23 +350,19 @@ class MatrixClient:
             sorts=sorts,
         )
 
-        # Cache check: skip when cache_ttl=0 (explicit bypass).
-        if cache_ttl != 0:
-            from . import cache as _cache
-
-            ttl = cache_ttl if cache_ttl is not None else _cache.DEFAULT_TTL_SECONDS
-            hit = _cache.get(body, ttl=ttl)
-            if hit is not None:
-                # Entries written before error payloads were rejected may hold one.
+        store = get_cache()
+        ttl = search_ttl()
+        key = search_key(body)
+        if store is not None and ttl > 0:
+            hit = store.get(key)
+            if isinstance(hit, dict):
+                # An error payload put there by anything else is raised, not served.
                 return _raise_for_matrix_error(hit)
 
         resp = _raise_for_matrix_error(self._post_batch(body, "/v1/search"))
 
-        if cache_ttl != 0:
-            from . import cache as _cache
-
-            _cache.put(body, resp)
-
+        if store is not None and ttl > 0:
+            store.set(key, resp, ttl)
         return resp
 
     def lookup_locations(

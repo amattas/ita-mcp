@@ -33,8 +33,9 @@ from uvicorn.protocols.utils import (
     get_path_with_query_string,
 )
 
-from src import log_redaction, server_remote
+from src import server_remote
 from src._version import __version__
+from tests.conftest import REDIS_PASSWORD, REDIS_URL
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -83,23 +84,6 @@ def tarpit_calls(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
     monkeypatch.setattr(server_remote, "_sleep", record)
     return calls
-
-
-@pytest.fixture(autouse=True)
-def fresh_log_redaction(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Each test starts with a filter that knows no secret, installed nowhere.
-
-    The filter and the record factory are process-global; without this a secret
-    registered by an earlier test would keep redacting and hide a missing
-    installation in a later one.
-    """
-    monkeypatch.setattr(
-        log_redaction, "_redacting_filter", log_redaction._SecretRedactingFilter()
-    )
-    factory = logging.getLogRecordFactory()
-    assert not isinstance(factory, log_redaction._RedactingRecordFactory)
-    yield
-    logging.setLogRecordFactory(factory)
 
 
 @contextmanager
@@ -421,7 +405,13 @@ def test_host_origin_guard_covers_whole_app_only_without_key(
         ({}, "127.0.0.1", 8000),
         ({"HOST": " ", "PORT": ""}, "127.0.0.1", 8000),
         (
-            {"MCP_API_KEY": KEY, "MD5_SALT": SALT, "HOST": "0.0.0.0", "PORT": "9001"},
+            {
+                "MCP_API_KEY": KEY,
+                "MD5_SALT": SALT,
+                "HOST": "0.0.0.0",
+                "PORT": "9001",
+                "REDIS_URL": REDIS_URL,
+            },
             "0.0.0.0",
             9001,
         ),
@@ -431,7 +421,7 @@ def test_host_origin_guard_covers_whole_app_only_without_key(
     ids=[
         "defaults",
         "blank-means-default",
-        "keyed-any-interface",
+        "keyed-any-interface-with-redis",
         "v6-trimmed-brackets-stripped",
         "localhost-lowercased",
     ],
@@ -463,6 +453,11 @@ def test_run_reads_env_and_never_logs_secrets(
     if "MCP_API_KEY" in env:
         # A stray record on any logger, through the root handlers run() configured
         logging.getLogger("ita_mcp.probe").warning("request for %s", MCP_PATH)
+        logging.getLogger("ita_mcp.probe").warning("cache at %s", REDIS_URL)
+    # run() reports the cache state at startup, never the Redis password.
+    cache_state = "Redis cache enabled" if "REDIS_URL" in env else "not cached"
+    assert cache_state in caplog.text
+    assert REDIS_PASSWORD not in caplog.text
     [kwargs] = calls
     assert (kwargs["host"], kwargs["port"]) == (host, port)
     [(checked_host, checked_port, logged_before_check)] = checked

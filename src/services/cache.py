@@ -1,115 +1,182 @@
-"""Lightweight on-disk cache for Matrix search responses.
+"""Optional Redis cache for Matrix search responses and the Matrix web key.
 
-Keyed by a stable hash of the inner JSON-RPC payload. Stored as one JSON file
-per cache key under `~/.cache/itamx/` (or `$ITAMX_CACHE_DIR`). Each file carries
-its own TTL header — readers that find an expired entry skip it.
+With ``REDIS_URL`` set, ``get_cache()`` returns a ``Cache`` over that Redis; without
+it there is no cache and every search goes to Matrix. Nothing is written to disk.
+
+The cache never fails a tool call: any Redis error (outage, timeout, auth, a value
+that is not JSON) is logged as a warning, counts as a miss, and starts a 30 s
+backoff during which Redis is not contacted at all. The parts of ``REDIS_URL`` that
+can carry a password are registered with the log redaction before anything logs.
+
+Environment:
+    REDIS_URL             redis:// or rediss:// URL; unset disables caching.
+    CACHE_KEY_PREFIX      prefix of every key (default ``ita-mcp:``).
+    CACHE_TTL_SEARCH      seconds a search response is served from Redis
+                          (default 3600; 0 disables response caching).
+    CACHE_TTL_MATRIX_KEY  seconds the Matrix web key is kept (default 30 days).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
-import tempfile
+import threading
 import time
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
-DEFAULT_TTL_SECONDS = 60 * 60  # 1 hour: stale-but-fresh-enough for flex sweeps
-_DISABLED_ENV = "ITAMX_NO_CACHE"
+import redis
+
+from ..log_redaction import register_secrets, safe_url, url_secrets
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_KEY_PREFIX = "ita-mcp:"
+DEFAULT_SEARCH_TTL = 60 * 60  # 1 hour: stale-but-fresh-enough for date sweeps
+DEFAULT_MATRIX_KEY_TTL = 30 * 24 * 3600  # 30 days
+# Socket timeouts keep a hung Redis from stalling a tool call for long.
+_SOCKET_TIMEOUT_SECONDS = 2.0
+_BACKOFF_SECONDS = 30.0
+
+# Indirection so tests can substitute an in-process Redis.
+_redis_from_url: Callable[..., redis.Redis] = redis.Redis.from_url
 
 
-def _cache_dir() -> Path:
-    base = os.environ.get("ITAMX_CACHE_DIR")
-    if base:
-        d = Path(base).expanduser()
-    else:
-        d = Path.home() / ".cache" / "itamx"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+def _ttl_from_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = -1
+    if value < 0:
+        logger.warning(
+            "%s must be a whole number of seconds >= 0 (got %r); using %d",
+            name,
+            raw,
+            default,
+        )
+        return default
+    return value
 
 
-def _key_for(payload: dict[str, Any]) -> str:
-    """Stable cache key — the inner /v1/search JSON, normalized."""
+def search_ttl() -> int:
+    """Seconds a search response stays in Redis (CACHE_TTL_SEARCH); 0 disables."""
+    return _ttl_from_env("CACHE_TTL_SEARCH", DEFAULT_SEARCH_TTL)
+
+
+def matrix_key_ttl() -> int:
+    """Seconds the Matrix web key stays in Redis (CACHE_TTL_MATRIX_KEY)."""
+    return _ttl_from_env("CACHE_TTL_MATRIX_KEY", DEFAULT_MATRIX_KEY_TTL)
+
+
+def search_key(payload: dict[str, Any]) -> str:
+    """Stable cache key for a Matrix /v1/search request body."""
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return "search:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def is_disabled() -> bool:
-    return bool(os.environ.get(_DISABLED_ENV))
+class Cache:
+    """JSON values in Redis under a key prefix; never raises into the caller."""
 
+    def __init__(
+        self,
+        client: redis.Redis,
+        prefix: str = DEFAULT_KEY_PREFIX,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.client = client
+        self._prefix = prefix
+        self._clock = clock
+        self._down_until = 0.0
 
-def get(
-    payload: dict[str, Any], *, ttl: int = DEFAULT_TTL_SECONDS
-) -> dict[str, Any] | None:
-    """Return a cached response for `payload` if fresh, else None."""
-    if is_disabled():
-        return None
-    key = _key_for(payload)
-    path = _cache_dir() / f"{key}.json"
-    if not path.exists():
-        return None
-    try:
-        with path.open(encoding="utf-8") as f:
-            doc = json.load(f)
-    except Exception:
-        return None
-    written = doc.get("_cached_at")
-    if not isinstance(written, (int, float)):
-        return None
-    if time.time() - written > ttl:
-        return None
-    response: dict[str, Any] | None = doc.get("response")
-    return response
+    @classmethod
+    def from_env(cls) -> Cache | None:
+        """A cache over ``REDIS_URL``, or None when it is unset or invalid.
 
-
-def put(payload: dict[str, Any], response: dict[str, Any]) -> None:
-    """Persist a response. Atomic via tempfile-rename."""
-    if is_disabled():
-        return
-    key = _key_for(payload)
-    path = _cache_dir() / f"{key}.json"
-    doc = {"_cached_at": time.time(), "response": response}
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{key}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(doc, f, separators=(",", ":"))
-        os.replace(tmp, path)
-    except Exception:
+        Does not connect: the first get or set does.
+        """
+        url = os.getenv("REDIS_URL")
+        if not url:
+            logger.info("REDIS_URL not set - Matrix responses are not cached")
+            return None
+        register_secrets(*url_secrets(url))
         try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+            client = _redis_from_url(
+                url,
+                decode_responses=True,
+                socket_timeout=_SOCKET_TIMEOUT_SECONDS,
+                socket_connect_timeout=_SOCKET_TIMEOUT_SECONDS,
+            )
+        except ValueError as exc:
+            # The type only: redis-py's message can echo the URL.
+            logger.error(
+                "REDIS_URL is not a valid Redis URL (%s); caching disabled",
+                type(exc).__name__,
+            )
+            return None
+        prefix = os.getenv("CACHE_KEY_PREFIX") or DEFAULT_KEY_PREFIX
+        logger.info("Redis cache enabled at %s", safe_url(url))
+        return cls(client, prefix)
 
+    def _available(self) -> bool:
+        return self._clock() >= self._down_until
 
-def purge(*, max_age_seconds: int | None = None) -> int:
-    """Delete cached entries. Returns count deleted.
+    def _failed(self, operation: str, exc: Exception) -> None:
+        self._down_until = self._clock() + _BACKOFF_SECONDS
+        logger.warning(
+            "Redis cache %s failed (%s: %s); continuing without the cache for %d s",
+            operation,
+            type(exc).__name__,
+            exc,
+            _BACKOFF_SECONDS,
+        )
 
-    With max_age_seconds=None, deletes the whole cache.
-    """
-    d = _cache_dir()
-    now = time.time()
-    deleted = 0
-    for p in d.glob("*.json"):
-        if max_age_seconds is None:
-            p.unlink()
-            deleted += 1
-            continue
+    def get(self, key: str) -> Any | None:
+        """The decoded value, or None on a miss, during a backoff or on any error."""
+        if not self._available():
+            return None
         try:
-            with p.open() as f:
-                doc = json.load(f)
-            if now - doc.get("_cached_at", 0) > max_age_seconds:
-                p.unlink()
-                deleted += 1
-        except Exception:
-            p.unlink()
-            deleted += 1
-    return deleted
+            raw = self.client.get(self._prefix + key)
+            return None if raw is None else json.loads(str(raw))
+        except Exception as exc:
+            self._failed("get", exc)
+            return None
+
+    def set(self, key: str, value: Any, ttl: int) -> bool:
+        """Store ``value`` as JSON for ``ttl`` seconds; False if it was not stored."""
+        if not self._available():
+            return False
+        try:
+            self.client.set(
+                self._prefix + key, json.dumps(value, separators=(",", ":")), ex=ttl
+            )
+        except Exception as exc:
+            self._failed("set", exc)
+            return False
+        return True
 
 
-def stats() -> dict[str, int]:
-    """Return basic cache stats."""
-    d = _cache_dir()
-    files = list(d.glob("*.json"))
-    total_bytes = sum(f.stat().st_size for f in files)
-    return {"entries": len(files), "bytes": total_bytes}
+_lock = threading.Lock()
+_cache: Cache | None = None
+_loaded = False
+
+
+def get_cache() -> Cache | None:
+    """The process-wide cache, built from the environment on first use."""
+    global _cache, _loaded
+    with _lock:
+        if not _loaded:
+            _cache = Cache.from_env()
+            _loaded = True
+        return _cache
+
+
+def reset_cache() -> None:
+    """Forget the process-wide cache; the next get_cache() reads the environment."""
+    global _cache, _loaded
+    with _lock:
+        _cache, _loaded = None, False

@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from ._version import __version__
 from .log_redaction import HEALTH_PATH, MIN_REDACTED_LENGTH, REDACTED, register_secrets
 from .server import mcp
+from .services.cache import get_cache
 
 logger = logging.getLogger(__name__)
 
@@ -307,6 +308,9 @@ def run() -> None:
     else:
         logger.info("MCP endpoint (UNAUTHENTICATED): %s/mcp", base)
     logger.info("Health check (public): %s%s", base, HEALTH_PATH)
+    # Reads REDIS_URL now, so its password is registered for redaction and the cache
+    # state is logged at startup; it does not connect (the first search does).
+    get_cache()
 
     uvicorn.run(
         app,

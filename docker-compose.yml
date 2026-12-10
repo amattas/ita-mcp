@@ -1,12 +1,13 @@
-# Local run of the image, hardened: read-only root, /tmp tmpfs, uid 1000, no
-# capabilities, cache on the /data volume, port published on loopback only.
-# MCP_API_KEY and MD5_SALT are read from the shell environment (for example
-# `op run --env-file=... -- docker compose up`); compose refuses to start when
-# either is unset or empty. Nothing secret is stored in this file.
+# Local run of the image with its Redis cache, hardened: read-only root, /tmp tmpfs,
+# non-root users, no capabilities, nothing written to disk. Only the MCP port is
+# published, on loopback; Redis is reachable from the app container alone.
+# MCP_API_KEY, MD5_SALT and REDIS_PASSWORD are read from the shell environment (for
+# example `op run --env-file=... -- docker compose up`); compose refuses to start
+# when one is unset or empty. Nothing secret is stored in this file.
 services:
-  itamx-mcp:
+  ita-mcp:
     build: .
-    image: itamx-mcp:dev
+    image: ita-mcp:dev
     ports:
       - "127.0.0.1:8000:8000"
     environment:
@@ -15,10 +16,12 @@ services:
       HOST: 0.0.0.0
       PORT: "8000"
       DEBUG: ${DEBUG:-false}
-      HOME: /data/home
-      ITAMX_CACHE_DIR: /data/cache
-    volumes:
-      - itamx-data:/data
+      # Matrix response cache. Unset REDIS_URL (and drop the redis service) to run
+      # without a cache; a Redis outage never fails a tool call.
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set (generate one with openssl rand -hex 24)}@redis:6379/0
+      CACHE_TTL_SEARCH: ${CACHE_TTL_SEARCH:-3600}
+    depends_on:
+      - redis
     tmpfs:
       - /tmp
     read_only: true
@@ -31,5 +34,26 @@ services:
     stop_grace_period: 15s
     restart: unless-stopped
 
-volumes:
-  itamx-data:
+  redis:
+    image: redis:8.2.3-alpine
+    # Cache only: no RDB/AOF persistence, bounded memory with LRU eviction. The
+    # password comes from the environment, never from this file.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --save "" --appendonly no
+        --maxmemory 128mb --maxmemory-policy allkeys-lru
+        --requirepass "$$REDIS_PASSWORD"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set (generate one with openssl rand -hex 24)}
+    tmpfs:
+      - /data
+      - /tmp
+    read_only: true
+    user: "999:999"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
