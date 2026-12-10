@@ -1,8 +1,9 @@
-"""Core Matrix search services shared by CLI, MCP, and tests."""
+"""Matrix search services behind the MCP tools: params models, execute_*(), serializers."""
 
 from __future__ import annotations
 
 import datetime as dt
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -13,7 +14,6 @@ from pydantic import BaseModel, Field
 from itamx import airlines as airline_db
 from itamx.client import DEFAULT_PAGE_SIZE, MatrixClient, PaxCount, Slice
 from itamx.models import SearchResponse, Solution
-from itamx.render import price_float
 from itamx.request_options import SearchOptions
 from itamx.search_builder import (
     build_pax_count,
@@ -37,8 +37,7 @@ DATE_SEARCH_SORTS = {"default", "price", "duration"}
 # Overall bound for a date sweep; one Matrix search takes 16-40s or more.
 DATE_SEARCH_DEADLINE_SECONDS = 60.0
 # Measured live: 8 concurrent single-date searches finished 8 dates in 50s wall
-# (18-50s each), where 3 workers finished 5 of 6 dates in 60s. 8 is also the
-# upper bound of the CLI's `flex --parallel` option.
+# (18-50s each), where 3 workers finished 5 of 6 dates in 60s.
 DATE_SEARCH_MAX_WORKERS = 8
 # Largest `limit` a search accepts and largest `rank` show_flight_details expands.
 MAX_SOLUTION_LIMIT = 100
@@ -258,6 +257,17 @@ def parse_date(value: str) -> dt.date:
         raise ValueError(f"date must be YYYY-MM-DD (got {value!r})")
 
 
+_PRICE_RE = re.compile(r"^([A-Z]{3})([\d.]+)$")
+
+
+def price_float(value: str | None) -> float | None:
+    """The amount of a Matrix display price such as 'USD309.50', else None."""
+    if not value:
+        return None
+    match = _PRICE_RE.match(value)
+    return float(match.group(2)) if match else None
+
+
 def serialize_solution(solution: Solution) -> dict[str, Any]:
     slices = []
     for slice_ in solution.itinerary.slices:
@@ -377,8 +387,8 @@ def _flight_request_parts(
         depart=params.depart_date,
         ret=params.return_date,
         flex=params.flex_days,
-        # Raw routing replaces the airlines/via routing for its slice, as the
-        # CLI's --out-routing/--ret-routing do; blank raw routing is none.
+        # Raw routing replaces the airlines/via routing for its slice; blank raw
+        # routing is none.
         outbound_routing=raw_routing(params.outbound_routing, "outbound_routing")
         or routing,
         return_routing=raw_routing(params.return_routing, "return_routing") or routing,
@@ -723,9 +733,11 @@ def execute_date_search(
         results.sort(
             key=lambda item: (
                 item["price_value"] is None,
-                item["price_value"]
-                if item["price_value"] is not None
-                else float("inf"),
+                (
+                    item["price_value"]
+                    if item["price_value"] is not None
+                    else float("inf")
+                ),
                 item["depart_date"],
             )
         )
