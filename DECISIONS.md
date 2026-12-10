@@ -2,6 +2,46 @@
 
 Project-specific decisions, newest first. Treat each as final unless superseded here.
 
+## 2026-12-09: MCP server only; the CLI, El Al and the extension are removed
+
+- **Decision:** the project is an MCP server only. The `itamx` CLI (including `watch`,
+  `mcp-config` and cache management), El Al award search and its login flows, and the
+  Firefox extension are deleted with their tests, docs and dependencies (typer, rich,
+  playwright). The six MCP tools, the resource and the prompts behave as before.
+- Supersedes the El Al/`watch`/cache-clearing part of "MCP tool scope" below: those
+  features no longer exist rather than being CLI-only.
+
+## 2026-12-09: Sibling flat layout and pip-built image
+
+- **Decision:** the code uses the layout of calendar-mcp and homeassistant-mcp:
+  `src/server.py` (STDIO, `python -m src.server`), `src/server_remote.py` (HTTP,
+  `python -m src.server_remote`), `src/log_redaction.py`, `src/_version.py` and
+  `src/services/`. The distribution is `ita-mcp`, built with hatchling as the `src`
+  package, with no console scripts. Python floor `>=3.14`.
+- The image builds wheels with pip like the siblings; `uv.lock`, the uv Dependabot
+  entry and the Checks `uv lock --check` step are removed. The security floors that
+  `uv.lock` used to pin (anyio, cryptography, dnspython, pydantic-settings, PyJWT,
+  python-multipart) are explicit lower bounds in `pyproject.toml`.
+- Kept from this repository where it is stricter than the siblings: keyless
+  loopback-only bind, whole-app Host/Origin guard, pre-bind check, tarpit, record-factory
+  log redaction, default `HOST=127.0.0.1` and port 8000.
+- Supersedes the `>=3.12` floor and the `mcp` extra in "MCP stack aligned with the
+  sibling servers" below.
+
+## 2026-12-09: Optional Redis cache, nothing on disk
+
+- **Decision:** with `REDIS_URL` set, Matrix search responses are cached in Redis (JSON,
+  key prefix `CACHE_KEY_PREFIX`, default `ita-mcp:`; TTL `CACHE_TTL_SEARCH`, default
+  3600 s as the disk cache had). Unset: no caching. The on-disk cache is removed.
+- The Matrix web key goes through the same cache (`CACHE_TTL_MATRIX_KEY`, default
+  30 days) and is otherwise held in process memory. The container writes nothing to
+  disk and runs with a read-only root and no volume.
+- A Redis error never fails a tool: it is logged as a warning with the URL credentials
+  redacted, the call proceeds uncached, and Redis is skipped for 30 s.
+- Sync `redis` client (the Matrix calls are sync). `ITAMX_CACHE_DIR` and
+  `ITAMX_NO_CACHE` are removed; `ITAMX_API_KEY` is renamed `MATRIX_API_KEY`.
+- **Rejected:** keeping a disk cache fallback; an async client.
+
 ## 2026-12-09: Inbound HTTP auth is the sibling path-secret scheme
 
 - **Decision:** `itamx-mcp-http` authenticates with the path-secret scheme used by the
@@ -25,6 +65,8 @@ Project-specific decisions, newest first. Treat each as final unless superseded 
 
 ## 2026-12-09: MCP stack aligned with the sibling servers
 
+- **Superseded in part** by "Sibling flat layout and pip-built image" above (Python
+  floor `>=3.14`, no `mcp` extra; the fastmcp floor stands).
 - **Decision:** the `mcp` extra uses `fastmcp>=4.2.7` with FastAPI for the HTTP
   transport, as the sibling servers do. The Python floor stays `>=3.12`.
 - The floor is 4.2.7, shared by all four sibling servers, because the keyless
@@ -37,6 +79,8 @@ Project-specific decisions, newest first. Treat each as final unless superseded 
   airline search only.
 - **Excluded:** the El Al award tools (need a login session), `watch` (shells out to a
   command) and cache clearing (not read-only). They remain CLI-only.
+- **Superseded in part** by "MCP server only" above: the CLI and these features are
+  removed; the tool list stands.
 
 ## 2026-11-22: Point of sale is a caller argument, not a configured default
 

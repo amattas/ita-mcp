@@ -1,59 +1,43 @@
 # Getting Started
 
-This guide installs `itamx`, runs a first search from the CLI and connects an MCP client.
+This guide installs the server, connects an MCP client and runs the checks.
 
 ## Install
 
-Requirements: Python 3.12 or later. The project's own environments use conda (Miniforge).
+Requirements: Python 3.14. The project's own environments use conda (Miniforge).
 
 ```bash
 conda create -n ita-mcp -c conda-forge python=3.14
 conda activate ita-mcp
-pip install -e ".[mcp]"        # CLI and MCP server
+pip install -e .               # the server
 pip install -e ".[dev]"        # plus the test and lint toolchain
 ```
-
-The optional `browser` extra (`pip install -e ".[browser]"`) adds Playwright for `itamx elal-browser-login`.
-
-## First search
-
-```bash
-itamx search SOURCE DESTINATION DEPART_DATE RETURN_DATE
-itamx search SOURCE DESTINATION DEPART_DATE --max-stops 0 -o json
-itamx flex SOURCE DESTINATION START_DATE END_DATE --duration 6 --days SUN,MON
-itamx lookup "reykja"
-itamx airlines "lufthansa"
-```
-
-The search and lookup commands (`search`, `flex`, `multi`, `lookup`, `airlines`, `elal-awards`, `elal-matrix`) take `-o json` or `-o csv`; `show` takes `-o json` or `-o raw`. Status text goes to stderr, so stdout stays a clean parse target. Exit codes: `0` on success, `1` on a failed search or no matches. `itamx --help` lists every command; the README has the full CLI reference.
 
 ## Connect an MCP client
 
 ### STDIO (local)
 
-```bash
-itamx mcp-config
-```
-
-prints a configuration such as:
+`python -m src.server` speaks MCP over stdio and opens no network port. A Claude Desktop style configuration:
 
 ```json
 {
   "mcpServers": {
-    "itamx": {
-      "command": "itamx-mcp",
-      "args": []
+    "ita-matrix": {
+      "command": "/path/to/your/environment/bin/python",
+      "args": ["-m", "src.server"]
     }
   }
 }
 ```
+
+Add `"env": {"REDIS_URL": "redis://..."}` to cache Matrix responses (see [Configuration](configuration.md)).
 
 ### Streamable HTTP
 
 Without a key the server is unauthenticated and serves only on loopback, at `http://127.0.0.1:8000/mcp`:
 
 ```bash
-itamx-mcp-http
+python -m src.server_remote
 ```
 
 For anything beyond loopback, set `MCP_API_KEY` and `MD5_SALT` and use the path-secret URL (see [Authentication](authentication.md)). A typical client configuration, with placeholder values:
@@ -61,7 +45,7 @@ For anything beyond loopback, set `MCP_API_KEY` and `MD5_SALT` and use the path-
 ```json
 {
   "mcpServers": {
-    "itamx": {
+    "ita-matrix": {
       "type": "http",
       "url": "https://your-domain.com/app/<MCP_API_KEY>/<HASH>/mcp"
     }
@@ -73,30 +57,25 @@ Use HTTPS for anything beyond localhost: the key and its hash are part of the UR
 
 ## Local development
 
-```bash
-conda activate ita-mcp
-pip install -e ".[dev]"
-```
-
 Run the HTTP server on loopback with a freshly generated key (never reuse a key copied from an example):
 
 ```bash
 export MCP_API_KEY="$(openssl rand -hex 32)" MD5_SALT="$(openssl rand -hex 16)"
-HOST=127.0.0.1 PORT=8000 itamx-mcp-http
+HOST=127.0.0.1 PORT=8000 python -m src.server_remote
 printf '%s' "$MD5_SALT$MCP_API_KEY" | shasum -a 256    # the <HASH> path segment
 ```
 
 ## Tests and lint
 
 ```bash
-pytest -q                 # coverage floor 65%
+pytest -q                 # coverage floor from pyproject.toml
 ruff check . && ruff format --check . && mypy && bandit -q -r src
 ```
 
-The suite uses recorded fixtures and never contacts Matrix. Single-file runs fail the coverage floor; run the full suite, or add `--no-cov`. To check the live Matrix API by hand:
+The suite uses recorded fixtures and an in-process `fakeredis`; it never contacts Matrix or a real Redis. Single-file runs fail the coverage floor; run the full suite, or add `--no-cov`. To check the live Matrix API by hand:
 
 ```bash
-ITAMX_LIVE=1 python -m unittest tests.test_live_smoke
+MATRIX_LIVE=1 python -m unittest tests.test_live_smoke
 ```
 
 ## Build the docs

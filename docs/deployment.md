@@ -2,27 +2,40 @@
 
 ## Container image
 
-The `Dockerfile` builds a two-stage `python:3.14-slim` image:
+The `Dockerfile` builds a two-stage `python:3.14-slim` image, like the sibling MCP servers:
 
-- The build stage installs exactly the dependency set locked in `uv.lock` (`uv sync --locked`, hash-checked, with the `mcp` extra and no dev tools). It fails if `uv.lock` is out of date with `pyproject.toml`; nothing is re-resolved.
-- The runtime stage copies that virtualenv, runs as uid/gid 1000 under `tini`, and starts `itamx-mcp-http` on port 8000 with `HOST=0.0.0.0`. Binding all interfaces makes `MCP_API_KEY` mandatory: without it the server refuses to start.
-- `/data` (`HOME=/data/home`, `ITAMX_CACHE_DIR=/data/cache`) and `/tmp` are the only writable paths, so the image runs with a read-only root filesystem.
-- The healthcheck requests the public `/app/health` endpoint, which carries no secret and does not contact Matrix.
+- The build stage builds wheels for the project and its dependencies with pip (no dev tools).
+- The runtime stage installs those wheels, runs as the non-root user `mcp` (uid 1000), and starts `python -m src.server_remote` on port 8000 with `HOST=0.0.0.0`. Binding all interfaces makes `MCP_API_KEY` mandatory: without it the server refuses to start.
+- The server writes nothing to disk (no bytecode, no cache files), so the image runs with a read-only root filesystem; give it a `/tmp` tmpfs.
+- The healthcheck requests the public `/app/health` endpoint on `PORT`, which carries no secret and does not contact Matrix or Redis.
 
 Release builds are published to `ghcr.io/amattas/ita-mcp` for `linux/amd64` and `linux/arm64` by the Release workflow; the Rebuild Docker Image workflow rebuilds an existing tag.
 
 ## Run it locally
 
-Export `MCP_API_KEY` and `MD5_SALT` in your shell (for example from a secrets manager); the commands below pass them through by name, never as values on the command line:
+Export `MCP_API_KEY`, `MD5_SALT` and `REDIS_PASSWORD` in your shell (for example from a secrets manager); the commands below pass them through by name, never as values on the command line:
 
 ```bash
-docker build -t itamx-mcp:dev .
-docker run --rm -p 127.0.0.1:8000:8000 -e MCP_API_KEY -e MD5_SALT itamx-mcp:dev
-# or
-docker compose up
+docker compose up --build
 ```
 
-`docker-compose.yml` requires both variables (it fails fast if either is missing), publishes `127.0.0.1:8000` only, and runs with a read-only root filesystem, `/tmp` as tmpfs, uid 1000, all capabilities dropped, `no-new-privileges`, and a named volume at `/data`.
+`docker-compose.yml` runs two services:
+
+| Service | Image | Notes |
+|---|---|---|
+| `ita-mcp` | built from the `Dockerfile` | publishes `127.0.0.1:8000` only; `REDIS_URL` points at the `redis` service |
+| `redis` | `redis:8.2.3-alpine` (pinned) | no published port; no RDB or AOF persistence; `maxmemory 128mb` with `allkeys-lru`; password from `REDIS_PASSWORD` |
+
+Both run with a read-only root filesystem, tmpfs for writable paths, a non-root user, all capabilities dropped and `no-new-privileges`, and neither has a volume. Compose fails fast if `MCP_API_KEY`, `MD5_SALT` or `REDIS_PASSWORD` is unset or empty.
+
+To run without a cache, start only the server image:
+
+```bash
+docker build -t ita-mcp:dev .
+docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8000:8000 -e MCP_API_KEY -e MD5_SALT ita-mcp:dev
+```
+
+Add `-e REDIS_URL` to use an existing Redis. If Redis goes away, the server keeps answering without the cache (see [Configuration](configuration.md#when-redis-fails)).
 
 ## Behind a gateway
 

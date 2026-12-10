@@ -139,7 +139,7 @@ ROUND_TRIP = {
                 "start_date": "2099-01-01",
                 "end_date": "2099-01-01",
                 "duration_days": 7,
-                # Case, padding and blank entries are tolerated, as in the CLI's --rbd.
+                # Case, padding and blank entries are tolerated (booking-code normalisation).
                 "booking_codes": ["y", " b ", ""],
                 "return_time": "18-24",
             },

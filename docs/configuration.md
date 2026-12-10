@@ -2,7 +2,7 @@
 
 Configuration comes from the environment only; the server reads no `.env` file.
 
-## HTTP server (`itamx-mcp-http`)
+## HTTP server (`python -m src.server_remote`)
 
 | Variable | Default | Description |
 |---|---|---|
@@ -14,35 +14,39 @@ Configuration comes from the environment only; the server reads no `.env` file.
 
 Before logging the endpoint the server test-binds every address `HOST` resolves to on `PORT`; if one cannot be bound (address not configured, port in use, name that does not resolve) it exits 1 with `Cannot listen on HOST=... PORT=...: <reason>`. A non-loopback `HOST` without a key also exits 1.
 
-`itamx-mcp` (STDIO) reads none of these.
+`python -m src.server` (STDIO) reads none of these.
 
-## Matrix client and caches
+## Redis cache and the Matrix web key
+
+Both transports read these.
 
 | Variable | Default | Description |
 |---|---|---|
-| `ITAMX_CACHE_DIR` | `~/.cache/itamx` | Response cache (one JSON file per search, 1 h TTL) and the cached Matrix web key (30-day TTL). The container image uses `/data/cache` |
-| `ITAMX_NO_CACHE` | unset | Any non-empty value disables the response cache |
-| `ITAMX_API_KEY` | unset | Matrix's public web API key, if you want to pin it. Otherwise it is read from the cache, fetched from the Matrix web app, or a built-in fallback is used. This key is public (every browser receives it) and is unrelated to `MCP_API_KEY` |
+| `REDIS_URL` | unset | `redis://` or `rediss://` URL, e.g. `redis://:<password>@redis:6379/0`. Unset: no caching. An unparseable URL logs an error (without the URL) and disables the cache. The password and user are redacted from every log record |
+| `CACHE_KEY_PREFIX` | `ita-mcp:` | Prefix of every key, so several services can share one Redis |
+| `CACHE_TTL_SEARCH` | `3600` | Seconds an identical Matrix search is answered from Redis; `0` disables response caching. A negative or non-numeric value logs a warning and uses the default |
+| `CACHE_TTL_MATRIX_KEY` | `2592000` (30 days) | Seconds the Matrix web key is kept in Redis |
+| `MATRIX_API_KEY` | unset | Matrix's public web API key, if you want to pin it. This key is public (every browser receives it) and is unrelated to `MCP_API_KEY` |
 
-`itamx cache stats` and `itamx cache clear` manage the response cache from the CLI.
+### What is cached
 
-## CLI only
+| Data | Key | Value | Expiry |
+|---|---|---|---|
+| Matrix `/v1/search` response | `<prefix>search:<sha256 of the canonical request body>` | the response JSON | `CACHE_TTL_SEARCH` |
+| Matrix web key | `<prefix>matrix-key` | the key as a JSON string | `CACHE_TTL_MATRIX_KEY` |
 
-These are read only by CLI commands, never by the MCP server.
+Matrix error payloads are never stored, and one found in Redis is reported as an error rather than served. Detail (`/v1/summarize`) and location lookups are not cached.
 
-| Variable | Used by | Description |
-|---|---|---|
-| `ITAMX_ELAL_USERNAME`, `ITAMX_ELAL_PASSWORD`, `ITAMX_ELAL_PHONE` | `elal-login`, `elal-browser-login` | Matmid credentials and the phone number for SMS login |
-| `ITAMX_ELAL_AUTHORIZATION`, `ITAMX_ELAL_COOKIE` | `elal-awards`, `elal-matrix` | El Al booking headers, instead of a saved session |
-| `ITAMX_ELAL_SESSION_FILE`, `ITAMX_ELAL_CREDENTIALS_FILE` | El Al commands | Override `~/.config/itamx/elal-session.json` and `elal-credentials.json` (both written with mode `0600`) |
-| `XDG_CONFIG_HOME` | El Al commands | Base of the default `~/.config/itamx/` directory |
-| `ITAMX_WRAITH_DIR` | `elal-login --aspx` | Directory of the local login helper project |
-| `ITAMX_BIN` | `watch` | The `itamx` executable that `watch` re-runs |
-| `TZ` | El Al commands | Time zone sent with El Al searches (default `Asia/Jerusalem`) |
+The web key is resolved once per process and then held in memory: `MATRIX_API_KEY`, then Redis, then a fetch from the Matrix web app (stored in Redis when configured), then a built-in fallback. Without `REDIS_URL` the fetched key lives only in process memory. Nothing is written to disk.
+
+### When Redis fails
+
+The cache never fails a tool call. Any Redis error (unreachable, timeout after 2 s, authentication, an unreadable value) is logged as a warning naming the error type, the search goes to Matrix, and the server does not try Redis again for 30 seconds. Connections are opened lazily, so the server starts even when Redis is down.
 
 ## Security notes
 
 - **Key in the URL**: the API key and its hash are part of the endpoint path. Use HTTPS only, keep access logs off, and make sure proxies in front do not log paths. The server disables uvicorn's access log and redacts the key and hash from every log record in the process (see [Authentication](authentication.md#logging)).
+- **Redis password**: put it in `REDIS_URL` from your secrets manager; the server redacts it from logs. Use `rediss://` when Redis is not on a private network. Cached responses are fare data only, but treat the Redis as internal: do not publish its port.
 - **DEBUG logging is not for production**: with `DEBUG=true`, libraries log request and response detail, and anything a client puts into a tool argument can end up in the log.
-- **Only `itamx-mcp-http` authenticates.** Serving `itamx.mcp.server:mcp` through any other runner (for example `fastmcp run ... --transport http --host 0.0.0.0`) is unauthenticated.
+- **Only `src.server_remote` authenticates.** Serving `src.server:mcp` through any other runner (for example `fastmcp run ... --transport http --host 0.0.0.0`) is unauthenticated.
 - **The tools are read-only** and reach only Matrix; still, treat the endpoint URL as a credential, since anyone holding it can spend your Matrix query budget.

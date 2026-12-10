@@ -1,9 +1,11 @@
 # API Reference
 
-Generated from the docstrings in `src/itamx/` by mkdocstrings at build time.
+Generated from the docstrings in `src/` by mkdocstrings at build time.
 
-::: itamx.client
+::: services.matrix
 
-::: itamx.core
+::: services.flights
 
-::: itamx.mcp.server_remote
+::: services.cache
+
+::: server_remote

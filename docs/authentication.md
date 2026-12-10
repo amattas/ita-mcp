@@ -1,6 +1,6 @@
 # Authentication
 
-`itamx-mcp-http` serves MCP over streamable HTTP using the same path-secret scheme as the sibling MCP servers. There is no OAuth. Only `itamx-mcp-http` applies the authentication and bind-address checks; `itamx-mcp` is STDIO-only.
+`python -m src.server_remote` serves MCP over streamable HTTP using the same path-secret scheme as the sibling MCP servers. There is no OAuth. Only `src.server_remote` applies the authentication and bind-address checks; `python -m src.server` is STDIO-only.
 
 ## With a key
 
@@ -46,7 +46,7 @@ Every response carries these headers, and no `Server` or `X-Powered-By` header:
 
 ## Logging
 
-The server disables uvicorn's access log. Redaction applies to every log record in the process as it is created (any logger, FastMCP's and uvicorn's included): request targets other than exactly `/app/health` are shown as `[REDACTED]`, an ASGI scope's query string, root path and headers are always hidden, and the exact key and hash are masked anywhere else in a message, its arguments, tracebacks and stack info (case-insensitively, also when percent-encoded). A key shorter than 8 characters is not masked (startup warns about it); its hash always is.
+The server disables uvicorn's access log. Redaction applies to every log record in the process as it is created (any logger, FastMCP's and uvicorn's included): request targets other than exactly `/app/health` are shown as `[REDACTED]`, an ASGI scope's query string, root path and headers are always hidden, and the exact key and hash are masked anywhere else in a message, its arguments, tracebacks and stack info (case-insensitively, also when percent-encoded). A key shorter than 8 characters is not masked (startup warns about it); its hash always is. The user and password in `REDIS_URL` are masked the same way, and the cache logs the Redis URL only without them.
 
 ## Caveats of the path-secret scheme
 
