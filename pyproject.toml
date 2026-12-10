@@ -1,101 +1,80 @@
-[project]
-name = "itamx"
-version = "0.2.12"
-description = "CLI for ITA Matrix airfare search (reverse-engineered JSON API)"
-readme = "README.md"
-authors = [
-    { name = "YogevKr", email = "yogev@sawmills.ai" }
-]
-maintainers = [
-    { name = "Anthony Mattas" }
-]
-license = "MIT"
-keywords = ["flights", "ita-matrix", "airfare", "mcp", "travel", "cli"]
-requires-python = ">=3.12"
-classifiers = [
-    "Development Status :: 4 - Beta",
-    "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
-]
-dependencies = [
-    "httpx>=0.27",
-    "pydantic>=2.7",
-    "typer>=0.12",
-    "rich>=13.7",
-]
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
-[project.optional-dependencies]
-mcp = [
-    "fastmcp>=4.2.7",
-    # HTTP transport with path-secret auth (itamx.mcp.server_remote)
+[project]
+name = "ita-mcp"
+version = "0.2.12"
+description = "MCP server for ITA Matrix airfare search"
+requires-python = ">=3.14"
+license = "MIT"
+# Forked from YogevKr/itamx (MIT); LICENSE keeps the upstream copyright notice.
+authors = [{ name = "YogevKr" }]
+maintainers = [{ name = "Anthony Mattas" }]
+dependencies = [
+    # Core MCP and FastMCP framework
+    "fastmcp>=4.2.7", # host_origin_protection (keyless Host/Origin guard)
+    # Web framework
     "fastapi>=0.162.0",
     "uvicorn>=0.54.0",
     "starlette>=1.10.0",
-    # Faster event loop and HTTP parser, picked up by uvicorn when installed
-    "uvloop>=0.23.0; sys_platform != 'win32'",
+    "pydantic>=2.14.1",
+    # Matrix JSON API client
+    "httpx>=0.28.1",
+    # Optional response cache (REDIS_URL); sync client, the Matrix calls are sync
+    "redis>=8.2.0",
+    # Production event loop and HTTP parser (uvicorn --loop uvloop --http httptools)
+    "uvloop>=0.23.0",
     "httptools>=0.9.0",
+    # Security: floor transitive dependencies at patched versions
+    "anyio>=4.16.0",
+    "cryptography>=51.0.1",
+    "dnspython>=2.9.2",
+    "pydantic-settings>=2.16.4",
+    "PyJWT>=2.15.1",
+    "python-multipart>=0.0.34",
 ]
-all = [
-    "itamx[browser,mcp]",
-]
-browser = [
-    "playwright>=1.60",
-]
-# Fleet CI installs `pip install -e ".[dev]"` (mattas-net/.github python-ci); the
-# tests exercise the MCP server, so the dev extra pulls in the mcp extra.
+
+[project.optional-dependencies]
 dev = [
-    "itamx[mcp]",
     "pytest==9.1.1",
     "pytest-cov==7.1.0",
     "ruff==0.17.2",
     "mypy==2.4.0",
     "bandit==1.9.4",
-    # tests/docs/test_publish_versioned_docs.py (canonical fleet copy) imports yaml
+    # In-process Redis for the cache tests (no server, no network)
+    "fakeredis==2.41.0",
+    # tests/docs exercise scripts/publish_versioned_docs.py, which reads mkdocs YAML
     "pyyaml==6.0.3",
 ]
 
-[project.scripts]
-itamx = "itamx.cli:app"
-itamx-mcp = "itamx.mcp._entry:run"
-itamx-mcp-http = "itamx.mcp._entry:run_http"
-
 [project.urls]
-Homepage = "https://github.com/amattas/ita-mcp"
 Repository = "https://github.com/amattas/ita-mcp"
-Issues = "https://github.com/amattas/ita-mcp/issues"
 Upstream = "https://github.com/YogevKr/itamx"
 
-[build-system]
-requires = ["uv_build>=0.10.2,<0.11.0"]
-build-backend = "uv_build"
+# The import package is `src` (the image runs `python -m src.server_remote`).
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers --cov --cov-report=term-missing:skip-covered"
 
 [tool.coverage.run]
-source = ["itamx"]
+source = ["src"]
 branch = true
 
 [tool.coverage.report]
-# Measured total when the fleet gate was adopted (2026-12-09); cli.py and elal.py
-# (interactive El Al login flows) carry most of the gap. Raise it, never lower it.
-fail_under = 65
+# Measured total; raise it, never lower it.
+fail_under = 89
 # A bare `...` statement line (stub bodies), not every line containing "...".
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "^\\s*\\.\\.\\.\\s*$"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 files = ["src"]
 strict = true
 warn_unreachable = true
-# Pydantic models (core.py, models.py) use Field() defaults that plain mypy misreads.
+# Pydantic models (services/flights.py, services/models.py) use Field() defaults
+# that plain mypy misreads.
 plugins = ["pydantic.mypy"]
-
-# Playwright is the optional `browser` extra (El Al browser login), not installed in CI.
-[[tool.mypy.overrides]]
-module = ["playwright.*"]
-ignore_missing_imports = true

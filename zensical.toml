@@ -5,7 +5,7 @@
 
 [project]
 site_name = "ITA Matrix MCP"
-site_description = "ITA Matrix airfare search as a CLI and an MCP server (itamx)"
+site_description = "MCP server for ITA Matrix airfare search"
 site_url = "https://amattas.github.io/ita-mcp/"
 repo_url = "https://github.com/amattas/ita-mcp"
 repo_name = "amattas/ita-mcp"

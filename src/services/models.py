@@ -1,6 +1,6 @@
 """Pydantic models for Matrix search responses.
 
-These cover the shapes we care about for CLI output. Matrix returns much more
+These cover the shapes the MCP tools serialize. Matrix returns much more
 than this — we keep `extra="allow"` so the raw dict stays accessible when we
 need it.
 """

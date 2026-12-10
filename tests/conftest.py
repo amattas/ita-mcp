@@ -1,11 +1,13 @@
-"""Shared pytest fixtures for itamx smoke tests.
+"""Shared pytest fixtures for the ITA Matrix MCP tests.
 
 The whole suite hits a fake Matrix client — never the live API. We patch
-`itamx.client.MatrixClient._post_batch` and `MatrixClient._get_batch` to
+`src.services.matrix.MatrixClient._post_batch` and `MatrixClient._get_batch` to
 return canned JSON shaped like real responses.
 """
 
 from __future__ import annotations
+
+import logging
 
 import pytest
 
@@ -163,24 +165,75 @@ LOCATIONS_RESPONSE = {
 
 
 @pytest.fixture(autouse=True)
-def isolated_cache(tmp_path, monkeypatch):
-    """Per-test isolation: tempdir cache (off by default) + fake API key."""
-    monkeypatch.setenv("ITAMX_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setenv("ITAMX_NO_CACHE", "1")
+def fresh_log_redaction(monkeypatch):
+    """Each test starts with a filter that knows no secret, installed nowhere.
+
+    The filter and the record factory are process-global; without this a secret
+    registered by an earlier test (an MCP key, a REDIS_URL password) would keep
+    redacting and hide a missing installation in a later one.
+    """
+    from src import log_redaction
+
+    monkeypatch.setattr(
+        log_redaction, "_redacting_filter", log_redaction._SecretRedactingFilter()
+    )
+    factory = logging.getLogRecordFactory()
+    assert not isinstance(factory, log_redaction._RedactingRecordFactory)
+    yield
+    logging.setLogRecordFactory(factory)
+
+
+REDIS_PASSWORD = "redis-test-password-0123"
+REDIS_URL = f"redis://:{REDIS_PASSWORD}@redis.test:6379/0"
+
+
+@pytest.fixture(autouse=True)
+def isolated_cache(monkeypatch):
+    """Per-test isolation: no Redis cache unless a test asks, and a fake web key."""
+    from src.services import cache, keyfetch
+
+    for name in (
+        "REDIS_URL",
+        "CACHE_KEY_PREFIX",
+        "CACHE_TTL_SEARCH",
+        "CACHE_TTL_MATRIX_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
     # Provide a syntactically-valid fake key so keyfetch never tries the live
     # fetch during tests. Matches the AIza<35> regex.
-    monkeypatch.setenv("ITAMX_API_KEY", "AIzaTestTestTestTestTestTestTestTest000")
-    # Reset any in-process cache from prior tests
-    from itamx import keyfetch
-
+    monkeypatch.setenv("MATRIX_API_KEY", "AIzaTestTestTestTestTestTestTestTest000")
+    # Reset the process-wide cache and key memo from prior tests
+    cache.reset_cache()
     keyfetch.reset_cache()
     yield
+    cache.reset_cache()
+
+
+@pytest.fixture
+def redis_server(monkeypatch):
+    """REDIS_URL set, served by an in-process fakeredis server (no network).
+
+    Returns the FakeServer: set ``connected = False`` to simulate an outage.
+    """
+    import fakeredis
+
+    from src.services import cache
+
+    server = fakeredis.FakeServer()
+    monkeypatch.setenv("REDIS_URL", REDIS_URL)
+    monkeypatch.setattr(
+        cache,
+        "_redis_from_url",
+        lambda url, **kwargs: fakeredis.FakeRedis(server=server, **kwargs),
+    )
+    cache.reset_cache()
+    return server
 
 
 @pytest.fixture
 def fake_matrix(monkeypatch):
     """Patch MatrixClient internals to return canned responses."""
-    from itamx.client import MatrixClient
+    from src.services.matrix import MatrixClient
 
     def fake_post(self, body, path):
         if path.endswith("/v1/search"):

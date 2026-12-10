@@ -2,15 +2,15 @@ import threading
 import time
 import unittest
 
-from itamx.mcp.service import (
+from src.services.flights import (
     DateSearchParams,
     FlightDetailParams,
     FlightSearchParams,
     LookupParams,
-    _execute_date_search,
-    _execute_flight_detail,
-    _execute_flight_search,
-    _execute_location_lookup,
+    execute_date_search,
+    execute_flight_detail,
+    execute_flight_search,
+    execute_location_lookup,
 )
 
 
@@ -140,7 +140,7 @@ class MCPServiceTests(unittest.TestCase):
             created.append(client)
             return client
 
-        result = _execute_flight_search(
+        result = execute_flight_search(
             FlightSearchParams(
                 source="src",
                 destination="dst",
@@ -179,7 +179,7 @@ class MCPServiceTests(unittest.TestCase):
         ):
             with self.subTest(sort=sort):
                 client = FakeMatrixClient()
-                result = _execute_flight_search(
+                result = execute_flight_search(
                     FlightSearchParams(
                         source="SRC",
                         destination="DST",
@@ -215,7 +215,7 @@ class MCPServiceTests(unittest.TestCase):
                             time.sleep(0.05)
                         return _two_solution_response(slices[0].date)
 
-                result = _execute_date_search(
+                result = execute_date_search(
                     DateSearchParams(
                         source="SRC",
                         destination="DST",
@@ -269,7 +269,7 @@ class MCPServiceTests(unittest.TestCase):
 
         started = time.monotonic()
         try:
-            result = _execute_date_search(
+            result = execute_date_search(
                 DateSearchParams(
                     source="SRC",
                     destination="DST",
@@ -312,7 +312,7 @@ class MCPServiceTests(unittest.TestCase):
             created.append(client)
             return client
 
-        result = _execute_date_search(
+        result = execute_date_search(
             DateSearchParams(
                 source="SRC",
                 destination="DST",
@@ -339,7 +339,7 @@ class MCPServiceTests(unittest.TestCase):
             created.append(client)
             return client
 
-        result = _execute_location_lookup(
+        result = execute_location_lookup(
             LookupParams(query="source", limit=7),
             client_factory=factory,
         )
@@ -356,7 +356,7 @@ class MCPServiceTests(unittest.TestCase):
             created.append(client)
             return client
 
-        result = _execute_flight_detail(
+        result = execute_flight_detail(
             FlightDetailParams(
                 source="SRC",
                 destination="DST",
@@ -377,7 +377,7 @@ class MCPServiceTests(unittest.TestCase):
         self.assertEqual(created[0].detail_calls[0]["solution_id"], "solution-1")
 
     def test_invalid_sort_is_reported_as_tool_error(self) -> None:
-        result = _execute_flight_search(
+        result = execute_flight_search(
             FlightSearchParams(
                 source="SRC",
                 destination="DST",
@@ -393,7 +393,7 @@ class MCPServiceTests(unittest.TestCase):
         # Date search keeps one solution per date, so time orderings are rejected.
         for sort in ("departureTime", "arrivalTime", "bogus"):
             with self.subTest(sort=sort):
-                result = _execute_date_search(
+                result = execute_date_search(
                     DateSearchParams(
                         source="SRC",
                         destination="DST",
@@ -411,7 +411,7 @@ class MCPServiceTests(unittest.TestCase):
 
         # A malformed time window fails validation up front, even with no time left.
         created = []
-        result = _execute_date_search(
+        result = execute_date_search(
             DateSearchParams(
                 source="SRC",
                 destination="DST",

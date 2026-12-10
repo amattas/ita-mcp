@@ -1,25 +1,25 @@
 """Single source of truth for the version: ``[project] version`` in pyproject.toml.
 
 Reads installed package metadata when the distribution is installed; otherwise
-falls back to the repository's pyproject.toml (a source checkout on sys.path), and
-to "0.0.0" when that file is missing, unreadable or belongs to another project.
+falls back to the pyproject.toml at the repository (or image) root, and to "0.0.0"
+when that file is missing, unreadable or belongs to another project.
 """
 
 import tomllib
 from importlib import metadata
 from pathlib import Path
 
-DIST_NAME = "itamx"
+DIST_NAME = "ita-mcp"
 UNKNOWN_VERSION = "0.0.0"
-# src/itamx/_version.py -> the repository root of a source checkout.
-PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+# src/_version.py -> the repository root of a source checkout.
+PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 
 
 def _version_from_pyproject(path: Path) -> str:
     try:
         with path.open("rb") as f:
             project = tomllib.load(f).get("project", {})
-    except (OSError, tomllib.TOMLDecodeError):
+    except OSError, tomllib.TOMLDecodeError:
         return UNKNOWN_VERSION
     if project.get("name") != DIST_NAME or not isinstance(project.get("version"), str):
         return UNKNOWN_VERSION

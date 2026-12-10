@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Breaking:** the project is an MCP server only. The `itamx` CLI (every command,
+  including `watch`, `mcp-config` and `cache`), El Al award search and its login flows,
+  and the Firefox extension are removed, with the `typer`, `rich` and `playwright`
+  dependencies and the `browser`/`all` extras. The six MCP tools, the resource and the
+  prompts are unchanged.
+- **Breaking:** sibling flat layout. The distribution is `ita-mcp`; the `itamx-mcp` and
+  `itamx-mcp-http` console scripts and the `mcp` extra are gone: run
+  `python -m src.server` (STDIO) or `python -m src.server_remote` (HTTP, the image's
+  command). Python 3.14 is required. The image is built with pip (no `uv.lock`, no
+  `tini`) and no longer needs a `/data` volume.
+- **Breaking:** the on-disk cache is replaced by an optional Redis cache. Set
+  `REDIS_URL` to cache Matrix search responses (`CACHE_TTL_SEARCH`, default 3600 s) and
+  the Matrix web key (`CACHE_TTL_MATRIX_KEY`, default 30 days; 0 disables either) under
+  `CACHE_KEY_PREFIX` (default `ita-mcp:`); unset, nothing is cached. A Redis outage or
+  error never fails a tool. `ITAMX_CACHE_DIR` and `ITAMX_NO_CACHE` are removed,
+  `ITAMX_API_KEY` is renamed `MATRIX_API_KEY`, and `ITAMX_LIVE` (live smoke tests) is
+  renamed `MATRIX_LIVE`. `docker-compose.yml` adds a hardened `redis` service.
+- The coverage floor is raised from 65% to 89%.
 - Fleet standards: `Checks`, `Release`, `Docs` and `Rebuild Docker Image` workflows
   replace `ci.yml`; Dependabot, CODEOWNERS, ruff (line length 88), strict mypy, bandit
   and a 65% coverage floor; a versioned Zensical documentation site in `docs/`.

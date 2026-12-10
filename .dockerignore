@@ -38,8 +38,8 @@ wheels/
 *.crt
 *.key
 
-# Not part of the server image (uv.lock is: the image installs the locked set)
-extension/
+# Not part of the server image (it copies only pyproject.toml, LICENSE and src/;
+# keep LICENSE out of this list, the wheel must carry it)
 tests/
 docs/
 site/
@@ -48,6 +48,5 @@ zensical.toml
 requirements-docs.txt
 ruff.toml
 .pre-commit-config.yaml
+docker-compose.yml
 *.md
-# The package readme (pyproject.toml) is needed to build the wheel
-!README.md
