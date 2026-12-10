@@ -8,6 +8,7 @@ no OAuth, no anti-bot tokens needed for search/summarize calls.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from dataclasses import dataclass, field
@@ -16,7 +17,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .cache import get_cache, search_key, search_ttl
+from .cache import CacheTTL, get_cache
 from .keyfetch import get_api_key
 
 BATCH_URL = "https://content-alkalimatrix-pa.googleapis.com/batch"
@@ -91,6 +92,12 @@ def _wire_sort(sort: str) -> str:
         raise ValueError(
             f"sort must be one of {', '.join(sorted(_SORT_WIRE))} (got {sort!r})"
         ) from None
+
+
+def search_key(payload: dict[str, Any]) -> str:
+    """Stable cache key for a Matrix /v1/search request body."""
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return "search:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class MatrixAPIError(RuntimeError):
@@ -330,9 +337,10 @@ class MatrixClient:
                  "arrivalTime" are sent as "default" and the caller must re-sort
                  the returned page client-side (see `services.flights.sorted_solutions`).
 
-        With `REDIS_URL` set, an identical request made within `CACHE_TTL_SEARCH`
-        seconds is answered from Redis (see `services.cache`); a Redis error only
-        means the search goes to Matrix.
+        With a cache configured (`DATABASE_URL` or `CACHE_BACKEND=memory`), an
+        identical request made within `CACHE_TTL_SEARCH` seconds is answered from
+        the cache (see `services.cache`); a cache error only means the search goes
+        to Matrix.
 
         Raises `MatrixAPIError` when Matrix returns an error payload; such
         payloads are never cached.
@@ -351,7 +359,7 @@ class MatrixClient:
         )
 
         store = get_cache()
-        ttl = search_ttl()
+        ttl = CacheTTL.SEARCH
         key = search_key(body)
         if store is not None and ttl > 0:
             hit = store.get(key)

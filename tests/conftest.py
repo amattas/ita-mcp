@@ -8,7 +8,10 @@ return canned JSON shaped like real responses.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from typing import Any
 
+import psycopg
 import pytest
 
 # Minimal but realistic Matrix /v1/search response — one solution, round-trip.
@@ -169,7 +172,7 @@ def fresh_log_redaction(monkeypatch):
     """Each test starts with a filter that knows no secret, installed nowhere.
 
     The filter and the record factory are process-global; without this a secret
-    registered by an earlier test (an MCP key, a REDIS_URL password) would keep
+    registered by an earlier test (an MCP key, a DATABASE_URL password) would keep
     redacting and hide a missing installation in a later one.
     """
     from src import log_redaction
@@ -183,21 +186,54 @@ def fresh_log_redaction(monkeypatch):
     logging.setLogRecordFactory(factory)
 
 
-REDIS_PASSWORD = "redis-test-password-0123"
-REDIS_URL = f"redis://:{REDIS_PASSWORD}@redis.test:6379/0"
+DATABASE_PASSWORD = "db-test-password-0123"
+# Never connected to: tests that set it only build the (lazy) PostgreSQL backend.
+DATABASE_URL = (
+    f"postgresql://ita_mcp:{DATABASE_PASSWORD}@db.test:5432/ita_mcp?sslmode=require"
+)
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class DownPool:
+    """Stands in for the psycopg pool of a database that refuses every connection."""
+
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    def open(self, wait: bool = False) -> None:
+        pass
+
+    def connection(self) -> Any:
+        self.attempts += 1
+        raise psycopg.OperationalError("connection refused")
+
+    def close(self) -> None:
+        pass
+
+
+@dataclass
+class CacheHarness:
+    cache: Any
+    clock: FakeClock
+    pool: DownPool | None = None
 
 
 @pytest.fixture(autouse=True)
 def isolated_cache(monkeypatch):
-    """Per-test isolation: no Redis cache unless a test asks, and a fake web key."""
+    """Per-test isolation: no cache unless a test asks, and a fake web key."""
     from src.services import cache, keyfetch
 
-    for name in (
-        "REDIS_URL",
-        "CACHE_KEY_PREFIX",
-        "CACHE_TTL_SEARCH",
-        "CACHE_TTL_MATRIX_KEY",
-    ):
+    for name in ("DATABASE_URL", "CACHE_BACKEND"):
         monkeypatch.delenv(name, raising=False)
     # Provide a syntactically-valid fake key so keyfetch never tries the live
     # fetch during tests. Matches the AIza<35> regex.
@@ -210,24 +246,30 @@ def isolated_cache(monkeypatch):
 
 
 @pytest.fixture
-def redis_server(monkeypatch):
-    """REDIS_URL set, served by an in-process fakeredis server (no network).
+def use_cache(monkeypatch):
+    """Install a process-wide cache: ``use_cache("memory")`` or ``use_cache("down")``.
 
-    Returns the FakeServer: set ``connected = False`` to simulate an outage.
+    "memory" is a memory backend on a FakeClock; "down" is the PostgreSQL backend
+    over a pool that refuses every connection (no network), so the cache backs off.
     """
-    import fakeredis
-
     from src.services import cache
 
-    server = fakeredis.FakeServer()
-    monkeypatch.setenv("REDIS_URL", REDIS_URL)
-    monkeypatch.setattr(
-        cache,
-        "_redis_from_url",
-        lambda url, **kwargs: fakeredis.FakeRedis(server=server, **kwargs),
-    )
-    cache.reset_cache()
-    return server
+    def install(kind: str) -> CacheHarness:
+        clock = FakeClock()
+        if kind == "memory":
+            harness = CacheHarness(cache.Cache(cache.MemoryBackend(clock=clock)), clock)
+        else:
+            backend = cache.PostgresBackend(
+                "postgresql://u@127.0.0.1:1/db", clock=clock
+            )
+            pool = DownPool()
+            backend._pool = pool
+            harness = CacheHarness(cache.Cache(backend), clock, pool)
+        monkeypatch.setattr(cache, "_cache", harness.cache)
+        monkeypatch.setattr(cache, "_loaded", True)
+        return harness
+
+    return install
 
 
 @pytest.fixture

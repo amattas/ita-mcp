@@ -6,9 +6,10 @@ the source, fetched on demand and cached.
 
 Resolution order, once per process (the result is kept in memory):
   1. ``$MATRIX_API_KEY`` if set and well formed
-  2. the Redis cache (``REDIS_URL``; key ``matrix-key``, TTL ``CACHE_TTL_MATRIX_KEY``)
+  2. the cache (``DATABASE_URL`` or ``CACHE_BACKEND=memory``; key ``matrix-key``,
+     TTL ``CACHE_TTL_MATRIX_KEY``)
   3. fetched from https://matrix.itasoftware.com/ by scraping for ``AIza…``, and
-     stored in Redis when it is configured
+     stored in the cache when one is configured
   4. a bundled fallback key
 Nothing is written to disk.
 """
@@ -21,10 +22,9 @@ import re
 
 import httpx
 
-from .cache import get_cache, matrix_key_ttl
+from .cache import CacheTTL, get_cache
 
 _ENV_VAR = "MATRIX_API_KEY"
-# Cache key (the Cache adds CACHE_KEY_PREFIX).
 CACHE_KEY = "matrix-key"
 _KEY_RE = re.compile(r"AIza[0-9A-Za-z_-]{35}")
 # Public knowledge — same identifier any browser receives. Used only as a
@@ -62,7 +62,7 @@ def _resolve() -> str:
 
     live = _fetch_live()
     if live:
-        ttl = matrix_key_ttl()
+        ttl = CacheTTL.MATRIX_KEY
         if store is not None and ttl > 0:
             store.set(CACHE_KEY, live, ttl)
         return live
@@ -70,7 +70,7 @@ def _resolve() -> str:
 
 
 def get_api_key() -> str:
-    """Return the API key: env var, then Redis, then live fetch, then fallback."""
+    """Return the API key: env var, then the cache, then live fetch, then fallback."""
     global _runtime_cache
     if not _runtime_cache:
         _runtime_cache = _resolve()
@@ -78,6 +78,6 @@ def get_api_key() -> str:
 
 
 def reset_cache() -> None:
-    """Forget the key held in memory (Redis keeps its copy until the TTL)."""
+    """Forget the key held in memory (the cache keeps its copy until the TTL)."""
     global _runtime_cache
     _runtime_cache = None
