@@ -424,7 +424,7 @@ DATES = {
             for tool, argument, label, value in [
                 ("search_flights", "outbound_routing", "newline", "UA+\nf bc=Y"),
                 ("search_flights", "return_routing", "control", "UA+\x00"),
-                ("search_flights", "outbound_routing", "bidi", "UA+‮"),
+                ("search_flights", "outbound_routing", "bidi", "UA+\u202e"),
                 ("search_flights", "return_routing", "too-long", "UA+ " * 51),
             ]
         ),

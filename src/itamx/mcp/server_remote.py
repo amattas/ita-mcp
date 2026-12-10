@@ -262,7 +262,11 @@ class _SecretRedactingFilter(logging.Filter):
             try:
                 return self._redact_mapping(value)
             except Exception:  # an odd mapping: mask what it renders to instead
-                pass
+                return self._redact_rendered(value)
+        return self._redact_rendered(value)
+
+    def _redact_rendered(self, value: object) -> object:
+        """Mask the text a value renders to; keep the value if nothing changes."""
         text = _render(value)
         if text is None:  # unprintable: getMessage() fails too and filter() flattens
             return value
@@ -282,7 +286,7 @@ class _SecretRedactingFilter(logging.Filter):
         elif isinstance(args, Mapping):
             # Normally stays a mapping; if it renders to masked text instead, the
             # "%(name)s" lookup fails below and the record is flattened.
-            record.args = self._redact_arg(args)
+            record.args = self._redact_arg(args)  # type: ignore[assignment]
         if isinstance(msg, str):
             # The format string is never percent-decoded: "%de" is a placeholder.
             record.msg = self._pattern.sub(_REDACTED, msg)
@@ -335,7 +339,7 @@ class _RedactingRecordFactory:
         self._base = base
 
     def __call__(self, *args: Any, **kwargs: Any) -> logging.LogRecord:
-        record = self._base(*args, **kwargs)
+        record: logging.LogRecord = self._base(*args, **kwargs)
         try:
             # Looked up per call, so tests can swap in a fresh filter.
             _redacting_filter.filter(record)

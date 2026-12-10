@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Self
 from urllib.parse import quote
 
 import httpx
@@ -138,7 +138,8 @@ def _parse_multipart_response(raw: bytes) -> dict[str, Any]:
     end = text.rfind("}")
     if end < start:
         raise ValueError("Malformed JSON body in response")
-    return json.loads(text[start : end + 1])
+    body: dict[str, Any] = json.loads(text[start : end + 1])
+    return body
 
 
 @dataclass
@@ -287,7 +288,7 @@ class MatrixClient:
             },
         )
 
-    def __enter__(self) -> MatrixClient:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -382,7 +383,10 @@ class MatrixClient:
             f"/v1/locationTypes/CITIES_AND_AIRPORTS/partialNames/"
             f"{encoded_name}/locations?pageSize={page_size}"
         )
-        return _raise_for_matrix_error(self._get_batch(path)).get("locations", [])
+        locations: list[dict[str, Any]] = _raise_for_matrix_error(
+            self._get_batch(path)
+        ).get("locations", [])
+        return locations
 
     def _get_batch(self, path: str) -> dict[str, Any]:
         """GET via the same multipart batch envelope (Matrix uses GET inside multipart for autocomplete)."""

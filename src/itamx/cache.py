@@ -59,7 +59,8 @@ def get(
         return None
     if time.time() - written > ttl:
         return None
-    return doc.get("response")
+    response: dict[str, Any] | None = doc.get("response")
+    return response
 
 
 def put(payload: dict[str, Any], response: dict[str, Any]) -> None:

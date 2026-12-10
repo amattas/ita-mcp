@@ -20,20 +20,20 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from starlette.testclient import TestClient  # noqa: E402
+from starlette.testclient import TestClient
 from uvicorn.logging import (
     TRACE_LOG_LEVEL,
     AccessFormatter,
     DefaultFormatter,
-)  # noqa: E402
-from uvicorn.middleware.message_logger import MessageLoggerMiddleware  # noqa: E402
+)
+from uvicorn.middleware.message_logger import MessageLoggerMiddleware
 from uvicorn.protocols.utils import (
     get_client_addr,
     get_path_with_query_string,
-)  # noqa: E402
+)
 
-from itamx import __version__  # noqa: E402
-from itamx.mcp import server_remote  # noqa: E402
+from itamx import __version__
+from itamx.mcp import server_remote
 
 # Throwaway secrets, generated per run; the hash is computed here independently.
 KEY = "k" + secrets.token_hex(16) + "-_" + secrets.token_hex(4)
@@ -532,6 +532,7 @@ def test_entry_point_refuses_to_start(
     result = subprocess.run(
         [sys.executable, "-c", "from itamx.mcp._entry import run_http; run_http()"],
         env=_entry_env(**env),
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
@@ -710,7 +711,7 @@ class Unprintable:
 def _log_with_stack(log: logging.Logger) -> None:
     # A frame whose file name carries the path secrets, printed by stack_info=True.
     code = compile("log.warning('stacked', stack_info=True)", f"<{MCP_PATH}>", "exec")
-    exec(code, {"log": log})
+    exec(code, {"log": log})  # noqa: S102 - a frame named after the secret path
 
 
 @pytest.mark.parametrize(

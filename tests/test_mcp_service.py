@@ -187,7 +187,7 @@ class MCPServiceTests(unittest.TestCase):
                         sort=sort,
                         limit=5,
                     ),
-                    client_factory=lambda: client,
+                    client_factory=lambda client=client: client,
                 )
                 self.assertTrue(result["success"], result)
                 self.assertEqual(
@@ -207,8 +207,10 @@ class MCPServiceTests(unittest.TestCase):
                 barrier = threading.Barrier(3, timeout=2)
 
                 class ConcurrentClient(FakeMatrixClient):
+                    gate = barrier
+
                     def search(self, slices, *, pax, **kwargs):
-                        barrier.wait()
+                        self.gate.wait()
                         if slices[0].date.endswith("-02"):
                             time.sleep(0.05)
                         return _two_solution_response(slices[0].date)

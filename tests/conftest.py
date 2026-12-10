@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-
 # Minimal but realistic Matrix /v1/search response — one solution, round-trip.
 SEARCH_RESPONSE = {
     "id": "fakeReq",

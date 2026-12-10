@@ -81,7 +81,9 @@ source = ["itamx"]
 branch = true
 
 [tool.coverage.report]
-fail_under = 0
+# Measured total when the fleet gate was adopted (2026-12-09); cli.py and elal.py
+# (interactive El Al login flows) carry most of the gap. Raise it, never lower it.
+fail_under = 65
 # A bare `...` statement line (stub bodies), not every line containing "...".
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "^\\s*\\.\\.\\.\\s*$"]
 
@@ -90,3 +92,10 @@ python_version = "3.12"
 files = ["src"]
 strict = true
 warn_unreachable = true
+# Pydantic models (core.py, models.py) use Field() defaults that plain mypy misreads.
+plugins = ["pydantic.mypy"]
+
+# Playwright is the optional `browser` extra (El Al browser login), not installed in CI.
+[[tool.mypy.overrides]]
+module = ["playwright.*"]
+ignore_missing_imports = true

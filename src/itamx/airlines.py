@@ -24,7 +24,8 @@ class Airline(TypedDict):
 @lru_cache(maxsize=1)
 def _load() -> dict[str, Airline]:
     raw = (files("itamx.data") / "airlines.json").read_text(encoding="utf-8")
-    return json.loads(raw)
+    table: dict[str, Airline] = json.loads(raw)
+    return table
 
 
 def all_airlines() -> dict[str, Airline]:
@@ -60,7 +61,7 @@ def search(query: str, *, limit: int = 20) -> list[Airline]:
     if exact_iata:
         matches.append((0, exact_iata))
 
-    for code, a in table.items():
+    for a in table.values():
         if a is exact_iata:
             continue
         rank: int | None = None

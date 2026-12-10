@@ -170,6 +170,21 @@ def test_flex_text(fake_matrix):
     assert result.exit_code == 0, result.output
 
 
+def test_flex_reports_a_failed_date_whose_error_has_no_message(monkeypatch):
+    from itamx.client import MatrixClient
+
+    def failing_post(self, body, path):
+        raise RuntimeError()  # str() of this exception is ""
+
+    monkeypatch.setattr(MatrixClient, "_post_batch", failing_post)
+    result = runner.invoke(
+        app,
+        ["flex", "TLV", "SFO", "2026-05-01", "2026-05-01", "--output", "json"],
+    )
+    assert result.exit_code == 0, result.output
+    assert '"price": null' in result.output
+
+
 def test_flex_json(fake_matrix):
     result = runner.invoke(
         app,
@@ -408,8 +423,15 @@ def test_keyfetch_rejects_malformed(monkeypatch):
 
     monkeypatch.setenv("ITAMX_API_KEY", "not-a-real-key")
     keyfetch.reset_cache()
-    # Falls through env (rejected as malformed) → cache (empty) → live (offline)
-    # → fallback. We just verify it returns something matching the AIza pattern.
-    import re
+    live_fetches: list[None] = []
 
-    assert re.fullmatch(r"AIza[0-9A-Za-z_-]{35}", keyfetch.get_api_key())
+    def offline_fetch() -> None:
+        live_fetches.append(None)
+
+    # Never contact matrix.itasoftware.com from a test: the live fetch is stubbed
+    # to fail, as it would offline.
+    monkeypatch.setattr(keyfetch, "_fetch_live", offline_fetch)
+    # Falls through env (rejected as malformed) → cache (empty) → live (offline)
+    # → the bundled fallback key.
+    assert keyfetch.get_api_key() == keyfetch._FALLBACK
+    assert live_fetches == [None]

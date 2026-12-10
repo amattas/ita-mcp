@@ -15,7 +15,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from urllib.parse import urlencode, urljoin
 
 import httpx
@@ -262,7 +262,8 @@ def load_elal_session(path: str | Path | None = None) -> ElAlSession | None:
         data = json.load(f)
     headers = data.get("headers") if isinstance(data, dict) else None
     if not isinstance(headers, dict):
-        raise ValueError(f"Bad EL AL session file: {session_path}")
+        # ValueError, not TypeError: the CLI reports ValueError as a usage error.
+        raise ValueError(f"Bad EL AL session file: {session_path}")  # noqa: TRY004
     clean = {
         str(k): str(v)
         for k, v in headers.items()
@@ -280,7 +281,8 @@ def load_elal_credentials(path: str | Path | None = None) -> ElAlCredentials | N
     with credentials_path.open("r", encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, dict):
-        raise ValueError(f"Bad EL AL credentials file: {credentials_path}")
+        # ValueError, not TypeError: the CLI reports ValueError as a usage error.
+        raise ValueError(f"Bad EL AL credentials file: {credentials_path}")  # noqa: TRY004
     username = data.get("username")
     password = data.get("password")
     if not isinstance(username, str) or not username:
@@ -635,7 +637,7 @@ class ElAlAwardClient:
         if not _header_present(dict(self._http.headers), "authorization"):
             self.create_booking_session(market=market, language=language)
 
-    def __enter__(self) -> ElAlAwardClient:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -928,6 +930,7 @@ def login_with_elal_credentials(
         sso.raise_for_status()
 
         cookie: str | None = None
+        login_form: tuple[_HtmlForm, str, str] | None = None
         try:
             _extract_saml_form(sso.text)
         except ElAlAwardAuthError:
@@ -945,7 +948,7 @@ def login_with_elal_credentials(
                 headers=headers,
             )
 
-        if cookie is None:
+        if login_form is not None:
             form, username_field, password_field = login_form
             form_data = dict(form.inputs)
             form_data[username_field] = username
@@ -978,15 +981,12 @@ def login_with_elal_credentials(
                     "Matmid credential login did not return a SAML assertion. "
                     "The flow may require browser JavaScript, captcha, or MFA."
                 ) from exc
-            try:
-                cookie = _post_saml_assertion(
-                    client,
-                    html_text=login.text,
-                    booking_cookie=booking_cookie,
-                    headers=headers,
-                )
-            except ElAlAwardAuthError:
-                raise
+            cookie = _post_saml_assertion(
+                client,
+                html_text=login.text,
+                booking_cookie=booking_cookie,
+                headers=headers,
+            )
 
         with ElAlAwardClient(
             cookie=cookie,

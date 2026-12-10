@@ -10,7 +10,6 @@ from itamx.render import extract_rbd, format_duration, price_float
 from itamx.request_options import SearchOptions
 from itamx.validation import parse_int_range, parse_weekdays
 
-
 runner = CliRunner()
 
 
@@ -218,9 +217,8 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(parse_int_range("0"), [0])
 
         for value in ("8-5", "-1", "61"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    parse_int_range(value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_int_range(value)
 
     def test_invalid_output_mode_is_rejected_before_command_body(self) -> None:
         result = runner.invoke(app, ["airlines", "AF", "--output", "xml"])

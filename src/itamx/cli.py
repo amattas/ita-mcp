@@ -7,11 +7,13 @@ import csv as csv_module
 import datetime as dt
 import getpass
 import json as json_module
+import logging
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -19,7 +21,7 @@ from rich.table import Table
 
 from itamx import airlines as airline_db
 from itamx import fleet_hints
-from itamx.client import MatrixClient, Slice
+from itamx.client import MatrixClient, PaxCount, Slice
 from itamx.client import _normalize_cabin as _client_normalize_cabin
 from itamx.core import filter_by_max_duration, sorted_solutions
 from itamx.elal import (
@@ -35,9 +37,10 @@ from itamx.elal import (
     save_elal_credentials,
     save_elal_session,
 )
-from itamx.models import SearchResponse
-from itamx.request_options import SearchOptions
+from itamx.models import SearchResponse, Solution
+from itamx.models import Slice as SolutionSlice
 from itamx.render import extract_rbd, format_duration, format_time, price_float
+from itamx.request_options import SearchOptions
 from itamx.search_builder import (
     build_pax_count,
     build_routing,
@@ -64,12 +67,13 @@ app = typer.Typer(
 )
 console = Console()
 err_console = Console(stderr=True)
+logger = logging.getLogger(__name__)
 
 
 def _log_airline_resolved(raw: str, resolved: str) -> None:
-    err_console.print(
-        f"[dim]  {raw!r} → {resolved} ({airline_db.by_iata(resolved)['name']})[/dim]"
-    )
+    airline = airline_db.by_iata(resolved)
+    name = airline["name"] if airline else resolved
+    err_console.print(f"[dim]  {raw!r} → {resolved} ({name})[/dim]")
 
 
 def _log_airline_unresolved(raw: str) -> None:
@@ -93,7 +97,7 @@ def _build_cli_routing(
     )
 
 
-def _validated(parser, *args):
+def _validated[T](parser: Callable[..., T], *args: Any) -> T:
     try:
         return parser(*args)
     except ValueError as exc:
@@ -194,7 +198,7 @@ def _diagnose_empty_search(
     return hints
 
 
-def _outbound_flights_unverified(resp: dict) -> dict[int, set[str]]:
+def _outbound_flights_unverified(resp: dict[str, Any]) -> dict[int, set[str]]:
     """All flight #s seen, indexed by slice position. Y baseline (no
     verification needed: a Y search returns Y on every leg).
     """
@@ -207,11 +211,11 @@ def _outbound_flights_unverified(resp: dict) -> dict[int, set[str]]:
 
 def _verify_cabin_long_haul(
     client: MatrixClient,
-    base_resp: dict,
+    base_resp: dict[str, Any],
     cabin: str,
     slices_for_detail: list[Slice],
     *,
-    pax=None,
+    pax: PaxCount | None = None,
     max_unique_combos: int = 12,
     max_workers: int = 4,
 ) -> dict[int, set[str]]:
@@ -241,7 +245,7 @@ def _verify_cabin_long_haul(
     target_wire = _client_normalize_cabin(cabin).upper()
 
     # Pick the cheapest solution for each unique outbound first-flight #.
-    cheapest_per_flight: dict[str, dict] = {}
+    cheapest_per_flight: dict[str, dict[str, Any]] = {}
     for sol in base_resp.get("solutionList", {}).get("solutions", []):
         slcs = sol.get("itinerary", {}).get("slices", [])
         if not slcs or not slcs[0].get("flights"):
@@ -262,7 +266,7 @@ def _verify_cabin_long_haul(
     if not representatives:
         return {}
 
-    def _verify(sol: dict) -> dict[int, set[str]]:
+    def _verify(sol: dict[str, Any]) -> dict[int, set[str]]:
         sid = sol.get("id")
         if not sid:
             return {}
@@ -585,7 +589,7 @@ def search(
                     )
                     for label, cabin_code in (("W", "PREMIUM_COACH"), ("J", "BUSINESS"))
                 }
-                cabin_responses: dict[str, dict] = {}
+                cabin_responses: dict[str, dict[str, Any]] = {}
                 for label, fut in futures.items():
                     try:
                         cabin_responses[label] = fut.result()
@@ -607,7 +611,7 @@ def search(
                     pax=pax,
                 )
 
-        details_by_id: dict[str, dict] = {}
+        details_by_id: dict[str, dict[str, Any]] = {}
         # Aircraft filter requires segment-level data, only available via
         # bookingDetails. Bump the detail fetch count to cover top results
         # even when the user didn't pass --detail explicitly.
@@ -620,14 +624,14 @@ def search(
             for sol in sols_for_detail[:effective_detail]:
                 sid = sol.id
                 try:
-                    d = client.detail(
+                    detail_resp = client.detail(
                         raw,
                         sid,
                         slices,
                         pax=pax,
                         **options.detail_kwargs(),
                     )
-                    details_by_id[sid] = d.get("bookingDetails", {})
+                    details_by_id[sid] = detail_resp.get("bookingDetails", {})
                 except Exception as e:
                     details_by_id[sid] = {"error": str(e)}
 
@@ -644,7 +648,7 @@ def search(
     if flight:
         wanted = {f.strip().upper() for f in flight.split(",") if f.strip()}
 
-        def _flights_in(sol) -> set[str]:
+        def _flights_in(sol: Solution) -> set[str]:
             return {f for sl in sol.itinerary.slices for f in (sl.flights or [])}
 
         solutions = [s for s in solutions if wanted.issubset(_flights_in(s))]
@@ -755,9 +759,9 @@ def search(
         cols = parsed.carrierStopMatrix.columns
         for col in cols:
             table.add_column(col.get("label", {}).get("code", "?"))
-        for row in parsed.carrierStopMatrix.rows:
-            row_cells = [str(row.label)]
-            for cell in row.cells:
+        for matrix_row in parsed.carrierStopMatrix.rows:
+            row_cells = [str(matrix_row.label)]
+            for cell in matrix_row.cells:
                 if cell.minPrice:
                     suffix = " ⭐" if cell.minPriceInGrid else ""
                     row_cells.append(cell.minPrice + suffix)
@@ -803,10 +807,10 @@ def search(
     for sol in solutions[:top]:
         carriers = "/".join(c.code for c in sol.itinerary.carriers) or "?"
         slices_o = sol.itinerary.slices
-        out = slices_o[0] if slices_o else None
+        out_slice = slices_o[0] if slices_o else None
         ret_s = slices_o[1] if len(slices_o) > 1 else None
 
-        def _slice_desc(s):
+        def _slice_desc(s: SolutionSlice) -> str:
             stops = max(0, len(s.flights) - 1)
             return (
                 f"{format_time(s.departure)} {s.origin.code}→{s.destination.code} "
@@ -818,7 +822,7 @@ def search(
                 )
             )
 
-        out_desc = _slice_desc(out) if out else "?"
+        out_desc = _slice_desc(out_slice) if out_slice else "?"
         ret_desc = _slice_desc(ret_s) if ret_s else "—"
         # Stops summary across slices
         stops_str = " / ".join(str(max(0, len(s.flights) - 1)) for s in slices_o)
@@ -871,8 +875,8 @@ def search(
             parts = []
             for i in sorted(per_slice):
                 flts = sorted(per_slice[i])
-                d = directions[i] if i < len(directions) else f"leg {i + 1}"
-                parts.append(f"{d}: {', '.join(flts)}")
+                direction = directions[i] if i < len(directions) else f"leg {i + 1}"
+                parts.append(f"{direction}: {', '.join(flts)}")
             console.print(f"[bold]{name} on long-haul[/bold] — " + " | ".join(parts))
 
     console.print(
@@ -1036,7 +1040,11 @@ def flex(
     def run_one(
         dep: str, ret: str | None
     ) -> tuple[
-        str, str | None, dict | None, dict[str, dict[int, set[str]]] | None, str | None
+        str,
+        str | None,
+        dict[str, Any] | None,
+        dict[str, dict[int, set[str]]] | None,
+        str | None,
     ]:
         slices = build_trip_slices(
             origin=origin,
@@ -1055,7 +1063,7 @@ def flex(
                     slices=slices,
                     **options.search_kwargs(),
                 )
-                cabin_avail: dict[str, set[str]] | None = None
+                cabin_avail: dict[str, dict[int, set[str]]] | None = None
                 if scan_cabins:
                     cabin_avail = {
                         "Y": _outbound_flights_unverified(resp),
@@ -1075,12 +1083,14 @@ def flex(
                                 ("J", "BUSINESS"),
                             )
                         }
-                        cabin_responses: dict[str, dict] = {}
+                        cabin_responses: dict[str, dict[str, Any]] = {}
                         for label, fut in futures.items():
                             try:
                                 cabin_responses[label] = fut.result()
-                            except Exception:
-                                pass
+                            except Exception:  # best effort: no cabin marks
+                                logger.debug(
+                                    "%s cabin scan failed", label, exc_info=True
+                                )
                     # Verify each cabin's results via bookingDetails per-segment
                     # cabin to filter out synthetic mixed-cabin itineraries.
                     for label, target_cabin in (
@@ -1116,8 +1126,8 @@ def flex(
         for dep, ret, resp, cabin_avail, err in ex.map(
             lambda c: run_one(*c), candidates
         ):
-            if err:
-                rows.append((dep, ret, None, "—", err[:60], None, None))
+            if resp is None:  # the search raised; err may be empty
+                rows.append((dep, ret, None, "—", (err or "")[:60], None, None))
                 continue
             sols = resp.get("solutionList", {}).get("solutions", [])
             if not sols:
@@ -1178,7 +1188,7 @@ def flex(
     if output == TableOutput.json:
         out = []
         for dep, ret, price, disp, car, _tag, fmap in rows:
-            entry = {
+            entry: dict[str, Any] = {
                 "depart": dep,
                 "return": ret,
                 "day": dt.date.fromisoformat(dep).strftime("%A"),
@@ -1385,7 +1395,7 @@ def multi(
             console.print(f"[red]Search failed: {e}[/red]")
             raise typer.Exit(1)
 
-        details_by_id: dict[str, dict] = {}
+        details_by_id: dict[str, dict[str, Any]] = {}
         if detail > 0:
             sols = sorted(
                 raw.get("solutionList", {}).get("solutions", []),
@@ -1396,14 +1406,14 @@ def multi(
                 if not sid:
                     continue
                 try:
-                    d = client.detail(
+                    detail_resp = client.detail(
                         raw,
                         sid,
                         slices,
                         pax=pax,
                         **options.detail_kwargs(),
                     )
-                    details_by_id[sid] = d.get("bookingDetails", {})
+                    details_by_id[sid] = detail_resp.get("bookingDetails", {})
                 except Exception as e:
                     details_by_id[sid] = {"error": str(e)}
 
@@ -1563,7 +1573,7 @@ def show(
         if flight:
             wanted = {f.strip().upper() for f in flight.split(",") if f.strip()}
 
-            def _flights_in_sol(sol: dict) -> set[str]:
+            def _flights_in_sol(sol: dict[str, Any]) -> set[str]:
                 return {
                     f
                     for sl in sol.get("itinerary", {}).get("slices", [])
@@ -1657,12 +1667,12 @@ def show(
                     )
                     for label, cabin_code in (("W", "PREMIUM_COACH"), ("J", "BUSINESS"))
                 }
-                cabin_resps: dict[str, dict] = {}
+                cabin_resps: dict[str, dict[str, Any]] = {}
                 for label, fut in cabin_futures.items():
                     try:
                         cabin_resps[label] = fut.result()
-                    except Exception:
-                        pass
+                    except Exception:  # best effort: no cabin marks
+                        logger.debug("%s cabin scan failed", label, exc_info=True)
             for label, target_cabin in (("W", "PREMIUM_COACH"), ("J", "BUSINESS")):
                 resp = cabin_resps.get(label)
                 if resp is None:
@@ -1711,7 +1721,7 @@ def show(
                             bi.get("bookingCode") for bi in seg.get("bookingInfos", [])
                         ],
                         "cabins": list(
-                            set(bi.get("cabin") for bi in seg.get("bookingInfos", []))
+                            {bi.get("cabin") for bi in seg.get("bookingInfos", [])}
                         ),
                         "aircraft": aircraft,
                     }
@@ -1788,7 +1798,7 @@ def show(
                 or "?"
             )
             cabin_classes = "/".join(
-                set(bi.get("cabin", "?") for bi in seg.get("bookingInfos", []))
+                {bi.get("cabin", "?") for bi in seg.get("bookingInfos", [])}
             )
             aircraft = "?"
             for leg in seg.get("legs", []):
@@ -1805,8 +1815,8 @@ def show(
                     console.print(
                         f"   [dim]layover at {seg_o}: {format_duration(layover)}[/dim]"
                     )
-                except Exception:
-                    pass
+                except Exception:  # best effort: an unparsable time prints no layover
+                    logger.debug("Cannot compute the layover", exc_info=True)
             cabin_tag = ""
             fleet_hint = ""
             if scan_cabins:
@@ -1842,19 +1852,21 @@ def show(
         console.print()
 
 
-def _format_elal_points(value) -> str:
+def _format_elal_points(value: float | str | None) -> str:
     if value is None:
         return "-"
     return f"{float(value):,.0f}"
 
 
-def _format_elal_money(amount, currency) -> str:
+def _format_elal_money(amount: float | str | None, currency: str | None) -> str:
     if amount is None:
         return "-"
     if currency:
         return f"{currency}{float(amount):.2f}"
     return f"{float(amount):.2f}"
 
+
+_DEFAULT_WRAITH_DIR = Path.home() / "wraith"
 
 _ELAL_SAVER_BUCKETS = {
     ("COACH", "E"): "coach",
@@ -1870,7 +1882,7 @@ def _parse_iso_date_arg(value: str, name: str) -> dt.date:
         raise ValueError(f"{name} must be YYYY-MM-DD") from exc
 
 
-def _elal_aircraft(row: dict) -> str:
+def _elal_aircraft(row: dict[str, Any]) -> str:
     aircraft = sorted(
         {
             str(segment.get("aircraft"))
@@ -1881,13 +1893,13 @@ def _elal_aircraft(row: dict) -> str:
     return ",".join(aircraft)
 
 
-def _elal_saver_class(row: dict) -> str | None:
+def _elal_saver_class(row: dict[str, Any]) -> str | None:
     cabin = str(row.get("cabin") or "").upper()
     rbd = str(row.get("rbd") or "").upper()
     return _ELAL_SAVER_BUCKETS.get((cabin, rbd))
 
 
-def _elal_saver_record(date: dt.date, row: dict) -> dict:
+def _elal_saver_record(date: dt.date, row: dict[str, Any]) -> dict[str, Any]:
     return {
         "date": date.isoformat(),
         "award_class": _elal_saver_class(row),
@@ -1926,7 +1938,9 @@ def _elal_aspx_login(
     for subsequent scans (the session is IP-bound).
     """
     import os
-    import subprocess
+
+    # Runs the user's own login script.
+    import subprocess  # nosec B404
 
     script = Path.home() / ".config" / "itamx" / "elal_aspx_login.py"
     if not script.exists():
@@ -1946,9 +1960,11 @@ def _elal_aspx_login(
         f"[cyan]Minting El Al MEMBER session via legacy .aspx portal "
         f"(reCAPTCHA-free, sessid={sessid}) — Camoufox in {wraith_dir}...[/cyan]"
     )
-    result = subprocess.run(
+    # uv from PATH, as the user runs it; fixed argv, no shell.
+    result = subprocess.run(  # nosec B603 B607
         ["uv", "run", "--directory", str(wraith_dir), "python", str(script)],
         env=env,
+        check=False,
     )
     if result.returncode != 0:
         err_console.print("[red]El Al .aspx login failed (see output above)[/red]")
@@ -2034,7 +2050,7 @@ def elal_login(
             help="Path to the wraith repo (Camoufox+playwright1.55) for --aspx",
             envvar="ITAMX_WRAITH_DIR",
         ),
-    ] = Path.home() / "wraith",
+    ] = _DEFAULT_WRAITH_DIR,
     market: Annotated[str, typer.Option("--market", help="EL AL market code")] = "IL",
     language: Annotated[
         str, typer.Option("--language", help="EL AL content language")
@@ -2447,7 +2463,7 @@ def elal_matrix(
         children=children,
         infants=infants,
     )
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
 
     try:
@@ -2753,11 +2769,13 @@ def watch(
     (and a diff vs previous, line-by-line). With --diff-only, identical runs
     are silent — useful for cron-style background watching.
     """
-    import hashlib
-    import subprocess
-    import time
-    import os
     import difflib
+    import hashlib
+    import os
+
+    # `watch` runs the user's own commands.
+    import subprocess  # nosec B404
+    import time
 
     cmd = list(ctx.args)
     if not cmd:
@@ -2776,7 +2794,8 @@ def watch(
         iter_count += 1
         started = time.time()
         try:
-            proc = subprocess.run(
+            # argv from the user's own command line, no shell.
+            proc = subprocess.run(  # nosec B603
                 full_cmd,
                 capture_output=True,
                 text=True,
@@ -2811,12 +2830,15 @@ def watch(
             print(diff or out, end="")
             if on_change:
                 try:
-                    subprocess.run(
+                    # --on-change is a shell command line by design (documented
+                    # example: osascript); it comes from the CLI user, never from MCP.
+                    subprocess.run(  # nosec B602
                         on_change,
                         shell=True,
                         input=diff,
                         text=True,
                         timeout=30,
+                        check=False,
                     )
                 except Exception as e:
                     err_console.print(f"[yellow]on-change failed: {e}[/yellow]")

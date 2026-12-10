@@ -438,8 +438,9 @@ def execute_flight_search(
 def _aircraft_for_segment(segment: dict[str, Any]) -> str | None:
     for leg in segment.get("legs", []):
         aircraft = leg.get("aircraft", {})
-        if aircraft.get("shortName"):
-            return aircraft["shortName"]
+        short_name: str | None = aircraft.get("shortName")
+        if short_name:
+            return short_name
     return None
 
 
@@ -690,8 +691,8 @@ def execute_date_search(
             # Never block on stragglers: cancel queued dates and return now.
             executor.shutdown(wait=False, cancel_futures=True)
 
-        results = []
-        failed = []
+        results: list[dict[str, Any]] = []
+        failed: list[dict[str, str]] = []
         # Dates still running at the deadline, plus dates whose worker started
         # too late and skipped the request, are pending, not "no fare".
         pending = [futures[future] for future in not_done]
@@ -704,10 +705,10 @@ def execute_date_search(
                 continue
             if entry is _DEADLINE_SKIPPED:
                 pending.append(depart)
-            elif entry is not None:
+            elif isinstance(entry, dict):
                 results.append(entry)
         failed.sort(key=lambda item: item["date"])
-        pending = sorted(depart.isoformat() for depart in pending)
+        pending_dates = sorted(depart.isoformat() for depart in pending)
 
         if len(failed) == len(dates):
             return {
@@ -733,10 +734,10 @@ def execute_date_search(
             "success": True,
             "trip_type": trip_type,
             "date_range": f"{params.start_date} to {params.end_date}",
-            "complete": not pending,
+            "complete": not pending_dates,
             "count": len(results),
             "dates": results,
-            "pending_dates": pending,
+            "pending_dates": pending_dates,
             "failed_dates": failed,
         }
     except Exception as exc:
