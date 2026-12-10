@@ -63,9 +63,11 @@ source = ["src"]
 branch = true
 
 [tool.coverage.report]
-# Measured total; raise it, never lower it. (Lowered once, 89 -> 85, when the fleet
-# cache module arrived: its PostgreSQL paths run only with TEST_DATABASE_URL set.)
-fail_under = 85
+# Measured total without TEST_DATABASE_URL; raise it, never lower it. (Lowered once,
+# 89 -> 86, when the fleet cache module arrived: the copied module carries fleet API
+# ita-mcp does not call, such as CacheStats and cache_aside invalidation, which is not
+# tested here, and its PostgreSQL paths run only with TEST_DATABASE_URL set.)
+fail_under = 86
 # A bare `...` statement line (stub bodies), not every line containing "...".
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "^\\s*\\.\\.\\.\\s*$"]
 

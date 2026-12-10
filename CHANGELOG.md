@@ -20,8 +20,10 @@
   database, so the server logs an error and disables the cache; other unencoded
   characters log a warning, and the startup line then omits the host and database.
   The password is redacted from logs as libpq reads it and as URL parsers read it.
-- The coverage floor is lowered from 89% to 85%: the PostgreSQL paths of the shared
-  module run only when `TEST_DATABASE_URL` points at a scratch database.
+- The coverage floor is lowered from 89% to 86%: the copied cache module carries fleet
+  API that ita-mcp does not call (statistics, `cache_aside` invalidation), which is
+  not tested here, and its PostgreSQL paths run only when `TEST_DATABASE_URL` points
+  at a scratch database.
 
 ## 0.3.0
 
