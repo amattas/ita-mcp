@@ -205,17 +205,21 @@ class FakeClock:
 
 
 class DownPool:
-    """Stands in for the psycopg pool of a database that refuses every connection."""
+    """Stands in for the psycopg pool of a database that refuses every connection.
 
-    def __init__(self) -> None:
+    ``message`` is the error's text, as libpq would word it.
+    """
+
+    def __init__(self, message: str = "connection refused") -> None:
         self.attempts = 0
+        self.message = message
 
     def open(self, wait: bool = False) -> None:
         pass
 
     def connection(self) -> Any:
         self.attempts += 1
-        raise psycopg.OperationalError("connection refused")
+        raise psycopg.OperationalError(self.message)
 
     def close(self) -> None:
         pass

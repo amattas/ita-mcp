@@ -23,7 +23,7 @@ from src.services.cache import (
     describe_database_url,
     glob_to_like,
 )
-from tests.conftest import DATABASE_PASSWORD, DATABASE_URL, DownPool, FakeClock
+from tests.conftest import DownPool, FakeClock
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -334,36 +334,120 @@ def test_pool_connect_errors_are_not_logged(caplog: pytest.LogCaptureFixture) ->
 # server.py and expose it through cache tools; ita-mcp has no cache tools).
 
 
+# The fake password is "Secr3t" and "Passw0rd" joined by a character that needs
+# percent-encoding in a URL; libpq and urllib split the unencoded forms differently.
+ENCODED = "postgresql://svc:Secr3t%40Passw0rd@db.test:5432/ita_mcp?sslmode=require"
+RAW_AT = "postgresql://svc:Secr3t@Passw0rd@db.test:5432/ita_mcp"
+RAW_SLASH = "postgresql://svc:Secr3t/Passw0rd@db.test:5432/ita_mcp"
+RAW_QUERY = "postgresql://svc:Secr3t?host=Passw0rd/x@db.test:5432/ita_mcp"
+RAW_HASH = "postgresql://svc:Secr3t#Passw0rd@db.test:5432/ita_mcp"
+KEYWORDS = "host=db.test dbname=ita_mcp user=svc password=Secr3tPassw0rd"
+SHORT = "host=db.test dbname=ita_mcp user=svc password=pw7"
+MALFORMED = "postgresql://svc:Secr3tPassw0rd@db.test:5432/ita_mcp?foo=bar"
+HOST_AND_DATABASE = "Cache enabled: postgres backend (host db.test, database ita_mcp)"
+
+
 @pytest.mark.parametrize(
-    ("env", "backend", "logged"),
+    ("env", "backend", "logged", "echoed", "never"),
     [
-        ({}, None, "Cache disabled (set DATABASE_URL or CACHE_BACKEND=memory)"),
-        ({"CACHE_BACKEND": "memory"}, "memory", "Cache enabled: memory backend"),
         (
-            {"DATABASE_URL": DATABASE_URL},
-            "postgres",
-            "Cache enabled: postgres backend (host db.test, database ita_mcp)",
-        ),
-        # Too short for log redaction to mask: warned about, never echoed.
-        (
-            {"DATABASE_URL": "postgresql://ita_mcp:pw7@db.test:5432/ita_mcp"},
-            "postgres",
-            "DATABASE_URL password is under 8 characters",
+            {},
+            None,
+            ["Cache disabled (set DATABASE_URL or CACHE_BACKEND=memory)"],
+            [],
+            [],
         ),
         (
-            {"DATABASE_URL": "postgres://u:PW@[::1/db"},
+            {"CACHE_BACKEND": "memory"},
+            "memory",
+            ["Cache enabled: memory backend"],
+            [],
+            [],
+        ),
+        (
+            {"DATABASE_URL": ENCODED},
             "postgres",
-            "DATABASE_URL is not a valid libpq connection string",
+            [HOST_AND_DATABASE],
+            [ENCODED, "Secr3t%40Passw0rd", "Secr3t@Passw0rd"],
+            ["Secr3t", "Passw0rd"],
+        ),
+        # libpq would take "Passw0rd@db.test" as the host: never handed to libpq.
+        (
+            {"DATABASE_URL": RAW_AT},
+            None,
+            ["percent-encode", "cache disabled"],
+            [RAW_AT, "Secr3t@Passw0rd"],
+            ["Secr3t", "Passw0rd"],
+        ),
+        # ...or port "Secr3t" and database "Passw0rd@db.test:5432/ita_mcp".
+        (
+            {"DATABASE_URL": RAW_SLASH},
+            None,
+            ["percent-encode", "cache disabled"],
+            [RAW_SLASH],
+            ["Secr3t", "Passw0rd"],
+        ),
+        # ...or the option host="Passw0rd/x@db.test:5432/ita_mcp".
+        (
+            {"DATABASE_URL": RAW_QUERY},
+            None,
+            ["percent-encode", "cache disabled"],
+            [RAW_QUERY],
+            ["Secr3t", "Passw0rd"],
+        ),
+        # libpq reads it as meant, urllib does not: usable, but host and database
+        # are not logged.
+        (
+            {"DATABASE_URL": RAW_HASH},
+            "postgres",
+            ["percent-encode", "Cache enabled: postgres backend"],
+            [RAW_HASH, "Secr3t#Passw0rd"],
+            ["Secr3t", "Passw0rd", "(host"],
+        ),
+        (
+            {"DATABASE_URL": KEYWORDS},
+            "postgres",
+            [HOST_AND_DATABASE],
+            [KEYWORDS, "Secr3tPassw0rd"],
+            ["Secr3t", "Passw0rd"],
+        ),
+        # Too short for log redaction to mask: warned about, never echoed alone.
+        (
+            {"DATABASE_URL": SHORT},
+            "postgres",
+            ["DATABASE_URL password is under 8 characters", HOST_AND_DATABASE],
+            [SHORT],
+            ["pw7"],
+        ),
+        (
+            {"DATABASE_URL": MALFORMED},
+            None,
+            ["DATABASE_URL is not a valid libpq connection string"],
+            [MALFORMED, "Secr3tPassw0rd"],
+            ["Secr3t", "Passw0rd"],
         ),
     ],
-    ids=["unset", "memory", "postgres", "short-password", "malformed"],
+    ids=[
+        "unset",
+        "memory",
+        "encoded",
+        "raw-at",
+        "raw-slash",
+        "raw-slash-into-query",
+        "raw-hash",
+        "keywords",
+        "short-password",
+        "malformed",
+    ],
 )
 def test_process_cache_is_built_once_and_never_logs_the_password(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     env: dict[str, str],
     backend: str | None,
-    logged: str,
+    logged: list[str],
+    echoed: list[str],
+    never: list[str],
 ) -> None:
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -375,16 +459,23 @@ def test_process_cache_is_built_once_and_never_logs_the_password(
     else:
         assert built is not None
         assert built._backend.name == backend
-    assert logged in caplog.text
+    for line in logged:
+        assert line in caplog.text
+    assert ("Cache enabled" in caplog.text) is (backend is not None)
     assert ("password is under" in caplog.text) is (
         "pw7" in env.get("DATABASE_URL", "")
     )
-    if env.get("DATABASE_URL") == DATABASE_URL:
-        # Registered with log redaction before anything can log it.
-        logging.getLogger("ita_mcp.probe").warning("cache at %s", DATABASE_URL)
-    assert DATABASE_PASSWORD not in caplog.text
-    assert "pw7" not in caplog.text
-    assert "u:PW" not in caplog.text
+    # The URL and the password, as libpq and as urllib read it, were registered with
+    # log redaction before anything could log them: echo them, as a database error
+    # would if the cache is usable, else on any logger.
+    if echoed and built is not None:
+        built._backend._pool = DownPool(f"connection failed: {' '.join(echoed)}")  # type: ignore[attr-defined]
+        assert built.get("k", default="d") == "d"
+        assert "OperationalError: connection failed: [REDACTED]" in caplog.text
+    elif echoed:
+        logging.getLogger("ita_mcp.probe").warning("cache at %s", " ".join(echoed))
+    for secret in [*echoed, *never]:
+        assert secret not in caplog.text
 
 
 @pytest.mark.parametrize(
