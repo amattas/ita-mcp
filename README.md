@@ -1,15 +1,27 @@
-# itamx
+# ITA Matrix MCP (itamx)
 
-CLI for **ITA Matrix** airfare search — the engine behind Google Flights, Kayak, and most fare research — using its reverse-engineered JSON API. No browser automation, no scraping, ~1-second searches.
+CLI and MCP server for **ITA Matrix** airfare search — the engine behind Google Flights, Kayak, and most fare research — using its reverse-engineered JSON API. No browser automation, no scraping, ~1-second searches.
+
+Full documentation (getting started, configuration, authentication, tools, deployment, API reference) is in [`docs/`](docs/index.md) and is built with Zensical.
+
+## Features
+
+- **CLI** (`itamx`): fixed-date, flexible-date and multi-city search, itinerary detail, location and airline lookup, a watch loop, an on-disk response cache, and direct El Al award search.
+- **MCP server** with six read-only tools, over STDIO (`itamx-mcp`) or streamable HTTP (`itamx-mcp-http`).
+- **HTTP API** with dual-factor path authentication, a 30 s tarpit on wrong paths, a Host/Origin guard when keyless (loopback only), and redaction of the secret path from every log record.
+- **Container image**: two-stage `python:3.14-slim`, locked dependencies from `uv.lock`, non-root, `tini`, healthcheck on `/app/health`.
+- **Python library**: `MatrixClient` and the shared services in `itamx.core`.
 
 ## Install
 
+Requirements: Python 3.12 or later. The project's environments use conda (Miniforge):
+
 ```bash
-uv tool install /path/to/itamx
-# with MCP server support
-uv tool install '/path/to/itamx[mcp]'
-# or from source
-uv sync && uv run itamx --help
+conda create -n ita-mcp -c conda-forge python=3.14
+conda activate ita-mcp
+pip install -e .              # CLI only
+pip install -e ".[mcp]"       # with the MCP server
+pip install -e ".[dev]"       # with the test and lint toolchain
 ```
 
 ## Commands
@@ -74,7 +86,7 @@ itamx elal-login --username "$ITAMX_ELAL_USERNAME" --password "$ITAMX_ELAL_PASSW
 itamx elal-login
 
 # Browser-assisted login with Playwright and visible Chrome
-uv sync --extra browser
+pip install -e ".[browser]"
 itamx elal-browser-login --method manual
 itamx elal-browser-login --method password
 itamx elal-browser-login --method sms --phone "$ITAMX_ELAL_PHONE"
@@ -189,13 +201,6 @@ Exit codes: `0` on success, `1` on search failure or no matches.
 ```bash
 itamx-mcp       # STDIO transport
 itamx-mcp-http  # streamable HTTP at http://127.0.0.1:8000/mcp (see below for auth)
-```
-
-For local development:
-
-```bash
-uv run --extra mcp itamx-mcp
-uv run --extra mcp itamx-mcp-http
 ```
 
 Claude Desktop style configuration:
@@ -427,12 +432,33 @@ the QPX engine):
 - Time windows that wrap midnight (e.g. 22:00–02:00) need to be expressed as
   two ranges (`--out-time 22-23,0-2`).
 
+## Local development
+
+```bash
+conda activate ita-mcp
+pip install -e ".[dev]"
+
+pytest -q                 # coverage floor 65%
+ruff check . && ruff format --check . && mypy && bandit -q -r src
+```
+
+These are the steps of the `Checks` workflow (the fleet `python-ci` on Python 3.14, which also runs actionlint, `pip-audit --strict` and dependency review). Single-file pytest runs fail the coverage floor; add `--no-cov` for a focused run.
+
+`uv.lock` pins the image's dependency set. After changing dependencies in `pyproject.toml`, run `uv lock`; the Docker build fails on a stale lock.
+
+Build the docs in their own environment:
+
+```bash
+pip install -r requirements-docs.txt
+zensical build --clean --strict
+```
+
 ## Live smoke tests
 
 CI uses fixtures only. To check the live Matrix API locally:
 
 ```bash
-ITAMX_LIVE=1 uv run python -m unittest tests.test_live_smoke
+ITAMX_LIVE=1 python -m unittest tests.test_live_smoke
 ```
 
 These tests hit Matrix lookup, search, and detail endpoints and may fail if the
@@ -453,4 +479,4 @@ is vendored here.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+MIT License, copyright (c) 2026 YogevKr. See [LICENSE](LICENSE). This repository is maintained from a fork of [YogevKr/itamx](https://github.com/YogevKr/itamx).

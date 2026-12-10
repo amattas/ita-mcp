@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fleet standards: `Checks`, `Release`, `Docs` and `Rebuild Docker Image` workflows
+  replace `ci.yml`; Dependabot, CODEOWNERS, ruff (line length 88), strict mypy, bandit
+  and a 65% coverage floor; a versioned Zensical documentation site in `docs/`.
+- `itamx flex` no longer crashes when a date's search fails with an empty error
+  message; the date is listed without a price.
+- `__version__` falls back to `pyproject.toml` instead of `0.0.0` when the package is
+  not installed.
 - `itamx-mcp-http` now uses path-secret authentication: with `MCP_API_KEY` (and
   `MD5_SALT`) set, MCP is served only at `/app/<key>/<hash>/mcp`; without a key it
   serves `/mcp` on loopback only and refuses any other bind address. `/app/health` is
