@@ -2,8 +2,8 @@ import json
 import unittest
 from pathlib import Path
 
-from itamx.core import serialize_solution, sorted_solutions
-from itamx.models import SearchResponse
+from src.services.flights import serialize_solution, sorted_solutions
+from src.services.models import SearchResponse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "search_response.json"
 

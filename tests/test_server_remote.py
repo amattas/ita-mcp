@@ -1,4 +1,7 @@
-"""Tests for itamx.mcp.server_remote: path-secret auth, bind policy, headers, logs."""
+"""Tests for src.server_remote and src.log_redaction.
+
+Path-secret auth, bind policy, Host/Origin guard, headers, tarpit and log redaction.
+"""
 
 from __future__ import annotations
 
@@ -14,12 +17,10 @@ import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 
 import pytest
-
-pytest.importorskip("fastapi")
-
 from starlette.testclient import TestClient
 from uvicorn.logging import (
     TRACE_LOG_LEVEL,
@@ -32,8 +33,10 @@ from uvicorn.protocols.utils import (
     get_path_with_query_string,
 )
 
-from itamx import __version__
-from itamx.mcp import server_remote
+from src import log_redaction, server_remote
+from src._version import __version__
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Throwaway secrets, generated per run; the hash is computed here independently.
 KEY = "k" + secrets.token_hex(16) + "-_" + secrets.token_hex(4)
@@ -91,10 +94,10 @@ def fresh_log_redaction(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     installation in a later one.
     """
     monkeypatch.setattr(
-        server_remote, "_redacting_filter", server_remote._SecretRedactingFilter()
+        log_redaction, "_redacting_filter", log_redaction._SecretRedactingFilter()
     )
     factory = logging.getLogRecordFactory()
-    assert not isinstance(factory, server_remote._RedactingRecordFactory)
+    assert not isinstance(factory, log_redaction._RedactingRecordFactory)
     yield
     logging.setLogRecordFactory(factory)
 
@@ -288,7 +291,7 @@ def test_api_key_validation(
             assert api_key not in message
         else:
             server_remote.create_app(api_key, SALT, host="0.0.0.0")
-            logging.getLogger("itamx.probe").warning("probe %s %s", api_key, key_hash)
+            logging.getLogger("ita_mcp.probe").warning("probe %s %s", api_key, key_hash)
     assert ("too short" in caplog.text) is outcome.startswith("warn")
     # Below 8 characters the key is not masked (it would mangle ordinary log text);
     # the warning says so, and the 64-character hash is always masked.
@@ -459,7 +462,7 @@ def test_run_reads_env_and_never_logs_secrets(
     server_remote.run()
     if "MCP_API_KEY" in env:
         # A stray record on any logger, through the root handlers run() configured
-        logging.getLogger("itamx.probe").warning("request for %s", MCP_PATH)
+        logging.getLogger("ita_mcp.probe").warning("request for %s", MCP_PATH)
     [kwargs] = calls
     assert (kwargs["host"], kwargs["port"]) == (host, port)
     [(checked_host, checked_port, logged_before_check)] = checked
@@ -530,7 +533,8 @@ def test_entry_point_refuses_to_start(
     }
     expected = expected.replace("{held_port}", str(held_port))
     result = subprocess.run(
-        [sys.executable, "-c", "from itamx.mcp._entry import run_http; run_http()"],
+        [sys.executable, "-m", "src.server_remote"],
+        cwd=REPO_ROOT,
         env=_entry_env(**env),
         check=False,
         capture_output=True,
@@ -758,7 +762,7 @@ def test_redaction_is_total_and_masks_by_content(
     # factory drop the record. (logging.makeLogRecord sets its attributes after the
     # factory has run, like ``extra``: such records are not redacted.)
     server_remote.create_app(KEY, SALT)
-    log = logging.getLogger("itamx.probe")
+    log = logging.getLogger("ita_mcp.probe")
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
     handler.setFormatter(logging.Formatter("%(message)s"))
@@ -778,10 +782,10 @@ def test_stdio_entry_point_ignores_fastmcp_transport_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # FASTMCP_TRANSPORT=http / FASTMCP_HOST land in fastmcp.settings; the explicit
-    # transport="stdio" must win so itamx-mcp never serves unauthenticated HTTP.
+    # transport="stdio" must win so `python -m src.server` never serves unauthenticated HTTP.
     import fastmcp
 
-    from itamx.mcp import server
+    from src import server
 
     monkeypatch.setattr(fastmcp.settings, "transport", "http")
     monkeypatch.setattr(fastmcp.settings, "host", "0.0.0.0")

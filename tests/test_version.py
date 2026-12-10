@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from itamx import _version
+from src import _version
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 DECLARED = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
@@ -15,7 +15,7 @@ DECLARED = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
     [
         ("9.9.9", None, "9.9.9"),
         (None, None, DECLARED),  # the repository's own pyproject.toml
-        (None, '[project]\nname = "itamx"\nversion = "1.2.3"\n', "1.2.3"),
+        (None, '[project]\nname = "ita-mcp"\nversion = "1.2.3"\n', "1.2.3"),
         (None, '[project]\nname = "other"\nversion = "1.2.3"\n', "0.0.0"),
         (None, "not = [toml", "0.0.0"),
         (None, "", "0.0.0"),  # no pyproject.toml at all
@@ -26,7 +26,7 @@ def test_get_version_prefers_metadata_then_own_pyproject(
     monkeypatch, tmp_path, installed_version, pyproject_text, expected
 ):
     def fake_version(name):
-        assert name == "itamx"
+        assert name == "ita-mcp"
         if installed_version is None:
             raise metadata.PackageNotFoundError(name)
         return installed_version

@@ -5,8 +5,8 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Callable
 
-from itamx import airlines as airline_db
-from itamx.client import PaxCount, Slice
+from . import airlines as airline_db
+from .matrix import PaxCount, Slice
 
 AirlineResolvedCallback = Callable[[str, str], None]
 AirlineUnresolvedCallback = Callable[[str], None]

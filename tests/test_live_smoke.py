@@ -2,7 +2,7 @@ import datetime as dt
 import os
 import unittest
 
-from itamx.client import MatrixClient, Slice
+from src.services.matrix import MatrixClient, Slice
 
 
 @unittest.skipUnless(os.getenv("ITAMX_LIVE") == "1", "set ITAMX_LIVE=1 to hit Matrix")

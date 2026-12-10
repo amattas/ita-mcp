@@ -11,7 +11,7 @@ import pytest
 
 
 def test_airlines_resolve():
-    from itamx.airlines import resolve
+    from src.services.airlines import resolve
 
     assert resolve("LY") == "LY"
     assert resolve("Air France") == "AF"
@@ -22,7 +22,7 @@ def test_airlines_resolve():
 def test_cache_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("ITAMX_CACHE_DIR", str(tmp_path))
     monkeypatch.delenv("ITAMX_NO_CACHE", raising=False)
-    from itamx import cache
+    from src.services import cache
 
     payload = {"some": "request", "n": 1}
     response = {"some": "response"}
@@ -54,8 +54,8 @@ MATRIX_ERROR = {
 def test_matrix_error_payload_is_reported_and_not_cached(
     fake_matrix, monkeypatch, tool, failing_path, cached_entries
 ):
-    from itamx import cache, core
-    from itamx.client import MatrixClient
+    from src.services import cache, flights
+    from src.services.matrix import MatrixClient
 
     monkeypatch.delenv("ITAMX_NO_CACHE", raising=False)
     original_post = MatrixClient._post_batch
@@ -76,26 +76,26 @@ def test_matrix_error_payload_is_reported_and_not_cached(
 
     common = {"source": "TLV", "destination": "SFO"}
     if tool == "cached_flight_search":
-        params = core.FlightSearchParams(**common, depart_date="2026-05-18")
-        assert core.execute_flight_search(params)["success"] is True
+        params = flights.FlightSearchParams(**common, depart_date="2026-05-18")
+        assert flights.execute_flight_search(params)["success"] is True
         (entry,) = cache._cache_dir().glob("*.json")
         doc = json.loads(entry.read_text())
         doc["response"] = MATRIX_ERROR
         entry.write_text(json.dumps(doc))
-        result = core.execute_flight_search(params)
+        result = flights.execute_flight_search(params)
     elif tool == "location_lookup":
-        result = core.execute_location_lookup(core.LookupParams(query="Tel Aviv"))
+        result = flights.execute_location_lookup(flights.LookupParams(query="Tel Aviv"))
     elif tool == "flight_search":
-        result = core.execute_flight_search(
-            core.FlightSearchParams(**common, depart_date="2026-05-18")
+        result = flights.execute_flight_search(
+            flights.FlightSearchParams(**common, depart_date="2026-05-18")
         )
     elif tool == "flight_detail":
-        result = core.execute_flight_detail(
-            core.FlightDetailParams(**common, depart_date="2026-05-18")
+        result = flights.execute_flight_detail(
+            flights.FlightDetailParams(**common, depart_date="2026-05-18")
         )
     else:
-        result = core.execute_date_search(
-            core.DateSearchParams(
+        result = flights.execute_date_search(
+            flights.DateSearchParams(
                 **common, start_date="2026-05-18", end_date="2026-05-19"
             )
         )
@@ -106,7 +106,7 @@ def test_matrix_error_payload_is_reported_and_not_cached(
 
 
 def test_client_normalize_cabin():
-    from itamx.client import _normalize_cabin
+    from src.services.matrix import _normalize_cabin
 
     assert _normalize_cabin("PREMIUM_COACH") == "PREMIUM-COACH"
     assert _normalize_cabin("PREMIUM_ECONOMY") == "PREMIUM-COACH"
@@ -115,7 +115,7 @@ def test_client_normalize_cabin():
 
 
 def test_keyfetch_env_var(monkeypatch):
-    from itamx import keyfetch
+    from src.services import keyfetch
 
     monkeypatch.setenv("ITAMX_API_KEY", "AIzaABCDEFGHIJKLMNOPQRSTUVWXYZ012345678")
     keyfetch.reset_cache()
@@ -123,7 +123,7 @@ def test_keyfetch_env_var(monkeypatch):
 
 
 def test_keyfetch_rejects_malformed(monkeypatch):
-    from itamx import keyfetch
+    from src.services import keyfetch
 
     monkeypatch.setenv("ITAMX_API_KEY", "not-a-real-key")
     keyfetch.reset_cache()

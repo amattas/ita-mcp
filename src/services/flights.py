@@ -11,11 +11,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from itamx import airlines as airline_db
-from itamx.client import DEFAULT_PAGE_SIZE, MatrixClient, PaxCount, Slice
-from itamx.models import SearchResponse, Solution
-from itamx.request_options import SearchOptions
-from itamx.search_builder import (
+from . import airlines as airline_db
+from .matrix import DEFAULT_PAGE_SIZE, MatrixClient, PaxCount, Slice
+from .models import SearchResponse, Solution
+from .request_options import SearchOptions
+from .search_builder import (
     build_pax_count,
     build_routing,
     build_trip_slices,
@@ -23,7 +23,7 @@ from itamx.search_builder import (
     raw_routing,
     rbd_command,
 )
-from itamx.validation import parse_time_ranges, parse_weekdays
+from .validation import parse_time_ranges, parse_weekdays
 
 ClientFactory = Callable[[], MatrixClient]
 
@@ -675,7 +675,7 @@ def execute_date_search(
         deadline = time.monotonic() + deadline_seconds
         executor = ThreadPoolExecutor(
             max_workers=min(DATE_SEARCH_MAX_WORKERS, len(dates)),
-            thread_name_prefix="itamx-dates",
+            thread_name_prefix="flight-dates",
         )
         try:
             futures = {

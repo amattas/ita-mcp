@@ -1,16 +1,16 @@
 import unittest
 from unittest import mock
 
-from itamx.client import MatrixClient, Slice, build_search_body
-from itamx.core import (
+from src.services.flights import (
     FlightDetailParams,
     FlightSearchParams,
     execute_flight_detail,
     execute_flight_search,
     price_float,
 )
-from itamx.request_options import SearchOptions
-from itamx.validation import parse_weekdays
+from src.services.matrix import MatrixClient, Slice, build_search_body
+from src.services.request_options import SearchOptions
+from src.services.validation import parse_weekdays
 
 
 class RecordingClient(MatrixClient):

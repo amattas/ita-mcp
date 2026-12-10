@@ -1,7 +1,7 @@
-"""Shared pytest fixtures for itamx smoke tests.
+"""Shared pytest fixtures for the ITA Matrix MCP tests.
 
 The whole suite hits a fake Matrix client — never the live API. We patch
-`itamx.client.MatrixClient._post_batch` and `MatrixClient._get_batch` to
+`src.services.matrix.MatrixClient._post_batch` and `MatrixClient._get_batch` to
 return canned JSON shaped like real responses.
 """
 
@@ -171,7 +171,7 @@ def isolated_cache(tmp_path, monkeypatch):
     # fetch during tests. Matches the AIza<35> regex.
     monkeypatch.setenv("ITAMX_API_KEY", "AIzaTestTestTestTestTestTestTestTest000")
     # Reset any in-process cache from prior tests
-    from itamx import keyfetch
+    from src.services import keyfetch
 
     keyfetch.reset_cache()
     yield
@@ -180,7 +180,7 @@ def isolated_cache(tmp_path, monkeypatch):
 @pytest.fixture
 def fake_matrix(monkeypatch):
     """Patch MatrixClient internals to return canned responses."""
-    from itamx.client import MatrixClient
+    from src.services.matrix import MatrixClient
 
     def fake_post(self, body, path):
         if path.endswith("/v1/search"):

@@ -1,4 +1,8 @@
-"""FastMCP server for ITA Matrix search.
+#!/usr/bin/env python3
+"""ITA Matrix MCP server: the FastMCP instance, its tools, resource and prompts.
+
+Run over stdio with ``python -m src.server``; ``python -m src.server_remote`` serves
+the same instance over streamable HTTP with path-secret authentication.
 
 Every parameter shared between tools is defined once below as an ``Annotated`` alias,
 so its type, bounds and description cannot drift between tools.
@@ -12,8 +16,8 @@ from typing import Annotated, Any, Literal, get_args
 from fastmcp import FastMCP
 from pydantic import BeforeValidator, Field
 
-from itamx import __version__
-from itamx.core import (
+from ._version import __version__
+from .services.flights import (
     CURRENCY_DESCRIPTION,
     DATE_SORT_DESCRIPTION,
     LOCAL_ORDER_PAGE_SIZE,
@@ -22,8 +26,6 @@ from itamx.core import (
     MAX_SOLUTION_LIMIT,
     SALES_CITY_DESCRIPTION,
     SORT_DESCRIPTION,
-)
-from itamx.mcp.service import (
     AirlineLookupParams,
     DateSearchParams,
     FlightDetailParams,
@@ -31,14 +33,14 @@ from itamx.mcp.service import (
     LookupParams,
     MultiCityLeg,
     MultiCitySearchParams,
-    _execute_airline_lookup,
-    _execute_date_search,
-    _execute_flight_detail,
-    _execute_flight_search,
-    _execute_location_lookup,
-    _execute_multi_city_search,
+    execute_airline_lookup,
+    execute_date_search,
+    execute_flight_detail,
+    execute_flight_search,
+    execute_location_lookup,
+    execute_multi_city_search,
 )
-from itamx.search_builder import MAX_ROUTING_LENGTH
+from .services.search_builder import MAX_ROUTING_LENGTH
 
 INSTRUCTIONS = f"""\
 ITA Matrix airfare search. Read-only. Each Matrix query takes roughly 15-60 s.
@@ -283,7 +285,7 @@ def search_flights(
     at most `limit`, in `sort` order. Expand one with show_flight_details using the same
     arguments. On failure: success false and error.
     """
-    return _execute_flight_search(
+    return execute_flight_search(
         FlightSearchParams(
             source=source,
             destination=destination,
@@ -360,7 +362,7 @@ def show_flight_details(
     source, destination, departure, arrival, duration_minutes, booking_codes, cabins,
     aircraft). On failure (e.g. rank beyond the results): success false and error.
     """
-    return _execute_flight_detail(
+    return execute_flight_detail(
         FlightDetailParams(
             source=source,
             destination=destination,
@@ -449,7 +451,7 @@ def search_dates(
     deadline: if complete is false, re-query pending_dates (use a shorter range);
     failed_dates lists dates whose search errored. On failure: success false and error.
     """
-    return _execute_date_search(
+    return execute_date_search(
         DateSearchParams(
             source=source,
             destination=destination,
@@ -511,7 +513,7 @@ def search_multi_city(
     Same result shape as search_flights (trip_type MULTI_CITY, one slice per leg).
     For a simple round trip use search_flights. On failure: success false and error.
     """
-    return _execute_multi_city_search(
+    return execute_multi_city_search(
         MultiCitySearchParams(
             legs=legs,
             cabin=cabin,
@@ -548,7 +550,7 @@ def search_locations(
     Use before searching when the user gives a place name. Returns locations[] as Matrix
     reports them (code, names, type). On failure: success false and error.
     """
-    return _execute_location_lookup(LookupParams(query=query, limit=limit))
+    return execute_location_lookup(LookupParams(query=query, limit=limit))
 
 
 @mcp.tool(annotations={"title": "Search Airlines", **LOCAL_TOOL})
@@ -569,7 +571,7 @@ def search_airlines(
     Returns airlines[] (iata, icao, name, callsign, country). On failure: success false
     and error.
     """
-    return _execute_airline_lookup(AirlineLookupParams(query=query, limit=limit))
+    return execute_airline_lookup(AirlineLookupParams(query=query, limit=limit))
 
 
 # --- Resources and prompts -----------------------------------------------------------------

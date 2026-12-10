@@ -23,7 +23,7 @@ class Airline(TypedDict):
 
 @lru_cache(maxsize=1)
 def _load() -> dict[str, Airline]:
-    raw = (files("itamx.data") / "airlines.json").read_text(encoding="utf-8")
+    raw = (files("src.services.data") / "airlines.json").read_text(encoding="utf-8")
     table: dict[str, Airline] = json.loads(raw)
     return table
 

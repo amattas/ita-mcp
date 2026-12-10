@@ -12,9 +12,9 @@ import json
 
 import pytest
 
-from itamx.client import _wire_sort
-from itamx.mcp import server
-from tests.test_mcp_service import FakeMatrixClient, _two_solution_response
+from src import server
+from src.services.matrix import _wire_sort
+from tests.test_flights import FakeMatrixClient, _two_solution_response
 
 MATRIX_TOOLS = {
     "search_flights",
@@ -56,10 +56,10 @@ def _route_tools_to(monkeypatch, client_cls) -> list[FakeMatrixClient]:
         return client
 
     for name in (
-        "_execute_flight_search",
-        "_execute_flight_detail",
-        "_execute_date_search",
-        "_execute_multi_city_search",
+        "execute_flight_search",
+        "execute_flight_detail",
+        "execute_date_search",
+        "execute_multi_city_search",
     ):
         original = getattr(server, name)
         monkeypatch.setattr(
@@ -330,7 +330,7 @@ def _airline_search_fails(monkeypatch):
     def boom(*_args, **_kwargs):
         raise RuntimeError("airline table unreadable")
 
-    monkeypatch.setattr("itamx.core.airline_db.search", boom)
+    monkeypatch.setattr("src.services.flights.airline_db.search", boom)
 
 
 def _legs(*dates: str) -> list[dict]:
