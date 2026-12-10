@@ -4,7 +4,7 @@
 
 The `Dockerfile` builds a two-stage `python:3.14-slim` image, like the sibling MCP servers:
 
-- The build stage builds wheels for the project and its dependencies with pip (no dev tools).
+- The build stage builds wheels for the project and its dependencies with pip (no dev tools). The project wheel includes `LICENSE`, so the installed `ita_mcp-*.dist-info/licenses/LICENSE` carries the upstream MIT notice.
 - The runtime stage installs those wheels, runs as the non-root user `mcp` (uid 1000), and starts `python -m src.server_remote` on port 8000 with `HOST=0.0.0.0`. Binding all interfaces makes `MCP_API_KEY` mandatory: without it the server refuses to start.
 - The server writes nothing to disk (no bytecode, no cache files), so the image runs with a read-only root filesystem; give it a `/tmp` tmpfs.
 - The healthcheck requests the public `/app/health` endpoint on `PORT`, which carries no secret and does not contact Matrix or Redis.

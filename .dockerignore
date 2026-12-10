@@ -38,7 +38,8 @@ wheels/
 *.crt
 *.key
 
-# Not part of the server image (it copies only pyproject.toml and src/)
+# Not part of the server image (it copies only pyproject.toml, LICENSE and src/;
+# keep LICENSE out of this list, the wheel must carry it)
 tests/
 docs/
 site/

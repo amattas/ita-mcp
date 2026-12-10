@@ -10,8 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Build wheels for the project and its dependencies (declared in pyproject.toml)
-COPY pyproject.toml ./
+# Build wheels for the project and its dependencies (declared in pyproject.toml).
+# LICENSE goes into the wheel's dist-info/licenses/, so the installed image carries
+# the upstream MIT notice that must ship with every copy.
+COPY pyproject.toml LICENSE ./
 COPY src/ ./src/
 RUN pip install --upgrade pip && \
     pip wheel --no-cache-dir --wheel-dir /wheels .
