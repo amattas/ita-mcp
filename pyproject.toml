@@ -37,13 +37,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest==9.1.1",
+    "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.2",
-    "mypy==2.4.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
     "bandit==1.9.4",
     # tests/docs exercise scripts/publish_versioned_docs.py, which reads mkdocs YAML
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
 ]
 
 [project.urls]
