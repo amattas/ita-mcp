@@ -7,6 +7,8 @@ need it.
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -70,7 +72,7 @@ class MatrixRow(_Base):
 
 
 class CarrierStopMatrix(_Base):
-    columns: list[dict] = []
+    columns: list[dict[str, Any]] = []
     rows: list[MatrixRow] = []
 
 

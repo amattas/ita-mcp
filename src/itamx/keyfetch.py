@@ -13,6 +13,7 @@ Resolution order:
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import time
@@ -29,6 +30,8 @@ _KEY_RE = re.compile(r"AIza[0-9A-Za-z_-]{35}")
 _FALLBACK = "AIza" + "SyBH1mte6BdKzvf0c2mYprkyvfHCRWmfX7g"
 
 _runtime_cache: str | None = None
+
+logger = logging.getLogger(__name__)
 
 
 def _cache_path() -> Path:
@@ -54,8 +57,8 @@ def _read_cached() -> str | None:
 def _write_cached(key: str) -> None:
     try:
         _cache_path().write_text(key, encoding="utf-8")
-    except Exception:
-        pass
+    except Exception:  # best effort: the key is fetched again next run
+        logger.debug("Could not cache the Matrix API key", exc_info=True)
 
 
 def _fetch_live() -> str | None:
@@ -104,5 +107,5 @@ def reset_cache() -> None:
         _cache_path().unlink()
     except FileNotFoundError:
         pass
-    except Exception:
-        pass
+    except Exception:  # best effort: the cached key still expires after its TTL
+        logger.debug("Could not remove the cached Matrix API key", exc_info=True)

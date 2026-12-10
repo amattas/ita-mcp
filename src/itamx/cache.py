@@ -39,7 +39,9 @@ def is_disabled() -> bool:
     return bool(os.environ.get(_DISABLED_ENV))
 
 
-def get(payload: dict[str, Any], *, ttl: int = DEFAULT_TTL_SECONDS) -> dict[str, Any] | None:
+def get(
+    payload: dict[str, Any], *, ttl: int = DEFAULT_TTL_SECONDS
+) -> dict[str, Any] | None:
     """Return a cached response for `payload` if fresh, else None."""
     if is_disabled():
         return None
@@ -57,7 +59,8 @@ def get(payload: dict[str, Any], *, ttl: int = DEFAULT_TTL_SECONDS) -> dict[str,
         return None
     if time.time() - written > ttl:
         return None
-    return doc.get("response")
+    response: dict[str, Any] | None = doc.get("response")
+    return response
 
 
 def put(payload: dict[str, Any], response: dict[str, Any]) -> None:

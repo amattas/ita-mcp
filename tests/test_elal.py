@@ -12,8 +12,8 @@ from itamx.elal import (
     ELAL_FAST_PATH,
     ELAL_SESSION_CREATE_PATH,
     ElAlAwardAuthError,
-    ElAlBrowserLoginResult,
     ElAlAwardClient,
+    ElAlBrowserLoginResult,
     ElAlPaxCount,
     build_award_search_body,
     build_booking_session_body,
@@ -30,7 +30,9 @@ from itamx.elal import (
 @pytest.fixture(autouse=True)
 def isolate_elal_config(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("ITAMX_ELAL_SESSION_FILE", str(tmp_path / "elal-session.json"))
-    monkeypatch.setenv("ITAMX_ELAL_CREDENTIALS_FILE", str(tmp_path / "elal-credentials.json"))
+    monkeypatch.setenv(
+        "ITAMX_ELAL_CREDENTIALS_FILE", str(tmp_path / "elal-credentials.json")
+    )
 
 
 OUTBOUND_RESPONSE = {
@@ -62,11 +64,17 @@ OUTBOUND_RESPONSE = {
                                     "bookingClassName": "economy",
                                     "familyName": "BONASECOL1",
                                     "netPrice": {
-                                        "cash": {"amount": 296.37, "currencyCode": "USD"},
+                                        "cash": {
+                                            "amount": 296.37,
+                                            "currencyCode": "USD",
+                                        },
                                         "points": {
                                             "amount": 29775.0,
                                             "minAmountToConsume": 0.0,
-                                            "taxes": {"amount": 97.87, "currencyCode": "USD"},
+                                            "taxes": {
+                                                "amount": 97.87,
+                                                "currencyCode": "USD",
+                                            },
                                         },
                                     },
                                     "nbSeatLeft": 4,
@@ -112,11 +120,17 @@ INBOUND_RESPONSE = {
                                     "bookingClassName": "economy",
                                     "familyName": "BONCLECO",
                                     "netPrice": {
-                                        "cash": {"amount": 330.90, "currencyCode": "USD"},
+                                        "cash": {
+                                            "amount": 330.90,
+                                            "currencyCode": "USD",
+                                        },
                                         "points": {
                                             "amount": 18000.0,
                                             "minAmountToConsume": 0.0,
-                                            "taxes": {"amount": 208.90, "currencyCode": "USD"},
+                                            "taxes": {
+                                                "amount": 208.90,
+                                                "currencyCode": "USD",
+                                            },
                                         },
                                     },
                                     "nbSeatLeft": 8,
@@ -155,7 +169,9 @@ def test_build_award_search_body_roundtrip() -> None:
 
 
 def test_build_booking_session_body() -> None:
-    body = build_booking_session_body(market="IL", language="he", time_zone="Asia/Jerusalem")
+    body = build_booking_session_body(
+        market="IL", language="he", time_zone="Asia/Jerusalem"
+    )
 
     assert body["market"] == "IL"
     assert body["language"] == "he"
@@ -234,7 +250,9 @@ def test_save_and_load_elal_credentials(tmp_path) -> None:
 
 
 def test_normalize_award_results() -> None:
-    rows = normalize_award_results({"outbound": OUTBOUND_RESPONSE, "inbound": INBOUND_RESPONSE})
+    rows = normalize_award_results(
+        {"outbound": OUTBOUND_RESPONSE, "inbound": INBOUND_RESPONSE}
+    )
 
     assert len(rows) == 2
     assert rows[0]["direction"] == "outbound"
@@ -286,7 +304,9 @@ def test_elal_client_creates_authorization_from_cookie() -> None:
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append((request.method, request.url.path, request.headers.get("Authorization")))
+        calls.append(
+            (request.method, request.url.path, request.headers.get("Authorization"))
+        )
         if request.url.path == ELAL_SESSION_CREATE_PATH:
             body = json.loads(request.content.decode())
             assert body["clientId"]
@@ -348,7 +368,9 @@ def test_login_with_credentials_reports_link11_block() -> None:
     http = httpx.Client(transport=httpx.MockTransport(handler))
 
     try:
-        login_with_elal_credentials(username="member", password="secret", http_client=http)
+        login_with_elal_credentials(
+            username="member", password="secret", http_client=http
+        )
     except ElAlAwardAuthError as exc:
         assert "Link11" in str(exc)
         assert "raw credential login" in str(exc)
@@ -367,7 +389,9 @@ def test_elal_login_cli_accepts_username_password(monkeypatch, tmp_path) -> None
             "User-Agent": "UA",
         }
 
-    monkeypatch.setattr("itamx.cli.login_with_elal_credentials", fake_login_with_credentials)
+    monkeypatch.setattr(
+        "itamx.cli.login_with_elal_credentials", fake_login_with_credentials
+    )
     session_path = tmp_path / "session.json"
 
     result = CliRunner().invoke(
@@ -403,7 +427,9 @@ def test_elal_login_cli_loads_credentials_file(monkeypatch, tmp_path) -> None:
             "User-Agent": "UA",
         }
 
-    monkeypatch.setattr("itamx.cli.login_with_elal_credentials", fake_login_with_credentials)
+    monkeypatch.setattr(
+        "itamx.cli.login_with_elal_credentials", fake_login_with_credentials
+    )
     credentials_path = save_elal_credentials(
         username="member",
         password="secret",
@@ -436,7 +462,9 @@ def test_elal_login_cli_saves_credentials(monkeypatch, tmp_path) -> None:
             "User-Agent": "UA",
         }
 
-    monkeypatch.setattr("itamx.cli.login_with_elal_credentials", fake_login_with_credentials)
+    monkeypatch.setattr(
+        "itamx.cli.login_with_elal_credentials", fake_login_with_credentials
+    )
     credentials_path = tmp_path / "credentials.json"
 
     result = CliRunner().invoke(
@@ -572,7 +600,10 @@ def test_elal_awards_cli_json(monkeypatch) -> None:
             return {
                 "success": True,
                 "trip_type": "ONE_WAY",
-                "request": {"origin": kwargs["origin"], "destination": kwargs["destination"]},
+                "request": {
+                    "origin": kwargs["origin"],
+                    "destination": kwargs["destination"],
+                },
                 "results": normalize_award_results({"outbound": OUTBOUND_RESPONSE}),
                 "raw": {"ok": True},
             }
@@ -695,5 +726,9 @@ def test_elal_matrix_cli_json_filters_saver_buckets(monkeypatch) -> None:
     data = json.loads(result.output)
     assert data["saver_buckets"] == {"coach": "E", "premium": "A", "business": "X"}
     assert data["count"] == 3
-    assert [row["award_class"] for row in data["results"]] == ["coach", "premium", "business"]
+    assert [row["award_class"] for row in data["results"]] == [
+        "coach",
+        "premium",
+        "business",
+    ]
     assert [row["rbd"] for row in data["results"]] == ["E", "A", "X"]

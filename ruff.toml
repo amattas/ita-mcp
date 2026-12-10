@@ -1,0 +1,11 @@
+line-length = 88
+extend-exclude = ["test_env", "site"]
+
+[format]
+# Ruff 0.17 also formats Markdown code blocks; black never touched docs.
+exclude = ["*.md"]
+
+[lint]
+# BLE001: MCP tool handlers, service boundaries and CLI sweeps deliberately catch
+# Exception and return or print an error, so one failing Matrix query cannot crash them.
+extend-ignore = ["BLE001"]

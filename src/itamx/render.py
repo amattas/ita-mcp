@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-
+from typing import Any
 
 PRICE_RE = re.compile(r"^([A-Z]{3})([\d.]+)$")
 
@@ -30,7 +30,7 @@ def format_time(iso_ts: str) -> str:
     return f"{date[5:]} {time[:5]}"
 
 
-def extract_rbd(booking_details: dict | None) -> str:
+def extract_rbd(booking_details: dict[str, Any] | None) -> str:
     """Format RBD letters per slice from a bookingDetails response."""
     if not booking_details:
         return "\u2014"
