@@ -46,7 +46,7 @@ Every response carries these headers, and no `Server` or `X-Powered-By` header:
 
 ## Logging
 
-The server disables uvicorn's access log. Redaction applies to every log record in the process as it is created (any logger, FastMCP's and uvicorn's included): request targets other than exactly `/app/health` are shown as `[REDACTED]`, an ASGI scope's query string, root path and headers are always hidden, and the exact key and hash are masked anywhere else in a message, its arguments, tracebacks and stack info (case-insensitively, also when percent-encoded). A key shorter than 8 characters is not masked (startup warns about it); its hash always is. The user and password in `REDIS_URL` are masked the same way, and the cache logs the Redis URL only without them.
+The server disables uvicorn's access log. Redaction applies to every log record in the process as it is created (any logger, FastMCP's and uvicorn's included): request targets other than exactly `/app/health` are shown as `[REDACTED]`, an ASGI scope's query string, root path and headers are always hidden, and the exact key and hash are masked anywhere else in a message, its arguments, tracebacks and stack info (case-insensitively, also when percent-encoded). A key shorter than 8 characters is not masked (startup warns about it); its hash always is. The URL, user and password in `DATABASE_URL` are masked the same way, and the cache logs only the database host and name.
 
 ## Caveats of the path-secret scheme
 

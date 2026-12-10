@@ -16,37 +16,46 @@ Before logging the endpoint the server test-binds every address `HOST` resolves 
 
 `python -m src.server` (STDIO) reads none of these.
 
-## Redis cache and the Matrix web key
+## Cache and the Matrix web key
 
-Both transports read these.
+Both transports read these. The cache is optional: `CACHE_BACKEND=memory` selects a
+process-local cache; otherwise a set `DATABASE_URL` selects PostgreSQL; with neither,
+every search goes to Matrix.
 
 | Variable | Default | Description |
 |---|---|---|
-| `REDIS_URL` | unset | `redis://` or `rediss://` URL, e.g. `redis://:<password>@redis:6379/0`. Unset: no caching. An unparseable URL logs an error (without the URL) and disables the cache. The password and user are redacted from every log record; a password under 8 characters cannot be and logs a warning at startup |
-| `CACHE_KEY_PREFIX` | `ita-mcp:` | Prefix of every key, so several services can share one Redis |
-| `CACHE_TTL_SEARCH` | `3600` | Seconds an identical Matrix search is answered from Redis; `0` disables response caching. A negative or non-numeric value logs a warning and uses the default |
-| `CACHE_TTL_MATRIX_KEY` | `2592000` (30 days) | Seconds the Matrix web key is kept in Redis; `0` keeps it out of Redis (process memory only). Negative or non-numeric values log a warning and use the default |
+| `DATABASE_URL` | unset | PostgreSQL URL of the cache database, e.g. `postgresql://ita_mcp:<password>@<host>:5432/ita_mcp?sslmode=require`. A URL that libpq cannot parse logs an error (without the URL) and leaves the cache permanently empty. The URL, user and password are redacted from every log record; a password under 8 characters cannot be and logs a warning at startup |
+| `CACHE_BACKEND` | unset | `memory` for a process-local cache (local development); takes precedence over `DATABASE_URL` |
+| `CACHE_TTL_SEARCH` | `3600` | Seconds an identical Matrix search is answered from the cache; `0` disables response caching. A negative or non-numeric value logs a warning and uses the default. Read once at startup |
+| `CACHE_TTL_MATRIX_KEY` | `2592000` (30 days) | Seconds the Matrix web key is kept in the cache; `0` keeps it out of the cache (process memory only). Negative or non-numeric values log a warning and use the default. Read once at startup |
 | `MATRIX_API_KEY` | unset | Matrix's public web API key, if you want to pin it. This key is public (every browser receives it) and is unrelated to `MCP_API_KEY` |
 
 ### What is cached
 
 | Data | Key | Value | Expiry |
 |---|---|---|---|
-| Matrix `/v1/search` response | `<prefix>search:<sha256 of the canonical request body>` | the response JSON | `CACHE_TTL_SEARCH` |
-| Matrix web key | `<prefix>matrix-key` | the key as a JSON string | `CACHE_TTL_MATRIX_KEY` |
+| Matrix `/v1/search` response | `search:<sha256 of the canonical request body>` | the response JSON | `CACHE_TTL_SEARCH` |
+| Matrix web key | `matrix-key` | the key as a JSON string | `CACHE_TTL_MATRIX_KEY` |
 
-Matrix error payloads are never stored, and one found in Redis is reported as an error rather than served. Detail (`/v1/summarize`) and location lookups are not cached.
+Matrix error payloads are never stored, and one found in the cache is reported as an error rather than served. Detail (`/v1/summarize`) and location lookups are not cached.
 
-The web key is resolved once per process and then held in memory: `MATRIX_API_KEY`, then Redis, then a fetch from the Matrix web app (stored in Redis when configured), then a built-in fallback. Without `REDIS_URL` the fetched key lives only in process memory. Nothing is written to disk.
+The web key is resolved once per process and then held in memory: `MATRIX_API_KEY`, then the cache, then a fetch from the Matrix web app (stored in the cache when one is configured), then a built-in fallback. Without a cache the fetched key lives only in process memory. Nothing is written to disk.
 
-### When Redis fails
+### The PostgreSQL backend
 
-The cache never fails a tool call. Any Redis error (unreachable, timeout after 2 s, authentication, an unreadable value) is logged as a warning naming the error type, the search goes to Matrix, and the server does not try Redis again for 30 seconds. Connections are opened lazily, so the server starts even when Redis is down.
+- connects lazily on first use (startup never waits for the database), through a pool of 1 to 3 connections with a 2 s checkout timeout and 3 s connect and statement timeouts, as `application_name=ita-mcp`;
+- creates its table, `cache_entries` (`key text primary key, value text, expires_at timestamptz`, an `UNLOGGED` table: a database crash may empty it), and the index `cache_entries_expires_idx` on first connect. The database user needs `CREATE` on schema `public`; if it lacks it, the server logs a warning naming the fix (`GRANT ALL ON SCHEMA public TO <user>`, run as `postgres`). No extension is needed;
+- expires entries lazily on read and sweeps up to 500 expired rows on every 50th write; there is no scheduled job;
+- uses TLS as the URL says (`sslmode=require` encrypts without verifying the server certificate; `sslmode=verify-full` with `sslrootcert` verifies it).
+
+### When the cache fails
+
+The cache never fails a tool call. Any database error (unreachable, timeout, authentication, missing privilege, an unreadable value) is logged (at most once a minute per operation, naming the error type), the search goes to Matrix, and the server does not try the database again for 30 seconds.
 
 ## Security notes
 
 - **Key in the URL**: the API key and its hash are part of the endpoint path. Use HTTPS only, keep access logs off, and make sure proxies in front do not log paths. The server disables uvicorn's access log and redacts the key and hash from every log record in the process (see [Authentication](authentication.md#logging)).
-- **Redis password**: put it in `REDIS_URL` from your secrets manager; the server redacts it from logs. Use `rediss://` when Redis is not on a private network. Cached responses are fare data only, but treat the Redis as internal: do not publish its port.
+- **Database password**: put it in `DATABASE_URL` from your secrets manager; the server redacts it from logs. Use a private address with `sslmode=require` (or `verify-full`). Cached responses are fare data only, but give the service its own database and user.
 - **DEBUG logging is not for production**: with `DEBUG=true`, libraries log request and response detail, and anything a client puts into a tool argument can end up in the log.
 - **Only `src.server_remote` authenticates.** Serving `src.server:mcp` through any other runner (for example `fastmcp run ... --transport http --host 0.0.0.0`) is unauthenticated.
 - **The tools are read-only** and reach only Matrix; still, treat the endpoint URL as a credential, since anyone holding it can spend your Matrix query budget.

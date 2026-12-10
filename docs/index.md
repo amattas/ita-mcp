@@ -1,14 +1,14 @@
 # ITA Matrix MCP
 
-An MCP server that searches **ITA Matrix**, the fare engine behind much airfare research, through its JSON API. No browser automation and no scraping. It offers six read-only tools over STDIO (`python -m src.server`) or streamable HTTP with path-secret authentication (`python -m src.server_remote`), and can cache Matrix responses in Redis.
+An MCP server that searches **ITA Matrix**, the fare engine behind much airfare research, through its JSON API. No browser automation and no scraping. It offers six read-only tools over STDIO (`python -m src.server`) or streamable HTTP with path-secret authentication (`python -m src.server_remote`), and can cache Matrix responses in PostgreSQL or in memory.
 
 Use this documentation to:
 
 - Install the server and connect an MCP client
-- Configure environment variables, the HTTP transport and the Redis cache
+- Configure environment variables, the HTTP transport and the cache
 - Understand the path-secret authentication and its caveats
 - See what each of the six MCP tools does
-- Run the container image with Redis
+- Run the container image
 
 ## Features
 
@@ -16,7 +16,7 @@ Use this documentation to:
 - **Cheapest dates**: one Matrix search per date in a range, run concurrently under a deadline.
 - **Itinerary detail**: segments, booking classes and aircraft for one ranked result.
 - **Lookups**: Matrix's city and airport autocomplete, and a bundled airline table (no network).
-- **Optional Redis cache** of Matrix search responses; a Redis outage never fails a tool.
+- **Optional cache** of Matrix search responses in PostgreSQL (or process memory); a database outage never fails a tool.
 - **HTTP API** with dual-factor path authentication, a Host/Origin guard when keyless, and log redaction of the secret path.
 
 ## Out of scope
@@ -28,7 +28,7 @@ This project is not affiliated with Google, ITA Software or ITA Matrix. It start
 ## Where to go next
 
 - [Getting Started](getting-started.md): install, connect an MCP client, local development
-- [Configuration](configuration.md): environment variables and the Redis cache
+- [Configuration](configuration.md): environment variables and the cache
 - [Authentication](authentication.md): the path-secret scheme of the HTTP transport
 - [MCP Tools](tools.md): the six tools and their shared parameters
 - [Deployment](deployment.md): the container image and Compose file

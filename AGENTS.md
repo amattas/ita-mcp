@@ -4,7 +4,7 @@ This document is for AI agents and assistants working in this repository. [CLAUD
 
 ## Project Overview
 
-An ITA Matrix airfare search **Model Context Protocol (MCP) server** with six read-only tools. The tools in `src/server.py` call the service layer in `src/services/flights.py`, which uses the Matrix client in `src/services/matrix.py` and the optional Redis cache in `src/services/cache.py`.
+An ITA Matrix airfare search **Model Context Protocol (MCP) server** with six read-only tools. The tools in `src/server.py` call the service layer in `src/services/flights.py`, which uses the Matrix client in `src/services/matrix.py` and the optional PostgreSQL/memory cache in `src/services/cache.py` (the fleet cache module, copied per repo).
 
 ## Entry Points
 
@@ -17,15 +17,16 @@ An ITA Matrix airfare search **Model Context Protocol (MCP) server** with six re
 
 | Variable | Purpose |
 |---|---|
-| `REDIS_URL` | Optional Redis response cache; unset means no caching |
-| `CACHE_KEY_PREFIX`, `CACHE_TTL_SEARCH`, `CACHE_TTL_MATRIX_KEY` | Cache key prefix (`ita-mcp:`) and TTLs (3600 s, 30 days; 0 disables either) |
+| `DATABASE_URL` | Optional PostgreSQL response cache |
+| `CACHE_BACKEND` | `memory` for a process-local cache; takes precedence over `DATABASE_URL`. Neither set: no caching |
+| `CACHE_TTL_SEARCH`, `CACHE_TTL_MATRIX_KEY` | Cache TTLs (3600 s, 30 days; 0 disables either) |
 | `MATRIX_API_KEY` | Matrix's public web key; fetched when unset |
 | `MCP_API_KEY`, `MD5_SALT`, `HOST`, `PORT`, `DEBUG` | HTTP server; see `docs/configuration.md` |
 
 ## Workflows
 
 - **Add or change a tool parameter**: change the params model and `execute_*()` in `services/flights.py` first (test in `tests/test_flights.py`), then the tool signature in `server.py` (test in `tests/test_server.py`), then `docs/tools.md` and the README tool table.
-- **Fix a bug**: reproduce it with a failing test against fixtures in `tests/fixtures/`; never call Matrix or a real Redis from a test.
+- **Fix a bug**: reproduce it with a failing test against fixtures in `tests/fixtures/`; never call Matrix or a real database from a test (the PostgreSQL cache cases run only with `TEST_DATABASE_URL`).
 - **Add an environment variable**: read it where it is used, document it in `docs/configuration.md`, the README table and the table above; if it can hold a secret, register it with `log_redaction.register_secrets`.
 - **Update dependencies**: edit `pyproject.toml`, reinstall `.[dev]`, then run the full gate from CLAUDE.md.
 

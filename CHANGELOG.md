@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** the Redis cache is replaced by the fleet PostgreSQL cache (the cache
+  module shared with calendar-mcp and homeassistant-mcp). `REDIS_URL` and
+  `CACHE_KEY_PREFIX` are removed. Set `DATABASE_URL` (for example
+  `postgresql://<user>:<password>@<host>:5432/ita_mcp?sslmode=require`) to cache in
+  PostgreSQL, or `CACHE_BACKEND=memory` for a process-local cache; with neither,
+  nothing is cached. On first connect the server creates an `UNLOGGED` table
+  `cache_entries` (the database user needs `CREATE` on schema `public`). A database
+  outage or error never fails a tool. `CACHE_TTL_SEARCH` and `CACHE_TTL_MATRIX_KEY`
+  keep their meaning and defaults but are read once at startup. Cache keys lose the
+  `ita-mcp:` prefix.
+- `docker-compose.yml` drops the `redis` service and `REDIS_PASSWORD`; it passes
+  `DATABASE_URL` and `CACHE_BACKEND` through. The `redis` dependency is replaced by
+  `psycopg[binary,pool]`.
+- The coverage floor is lowered from 89% to 85%: the PostgreSQL paths of the shared
+  module run only when `TEST_DATABASE_URL` points at a scratch database.
+
 ## 0.3.0
 
 - **Breaking:** the project is an MCP server only. The `itamx` CLI (every command,

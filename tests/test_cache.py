@@ -1,7 +1,7 @@
 """Tests for the cache facade and its memory/PostgreSQL backends.
 
 The postgres parameter runs only when TEST_DATABASE_URL points at a scratch
-database (see docs/getting-started.md, "Running the tests").
+database (see docs/getting-started.md, "Tests and lint").
 """
 
 import logging

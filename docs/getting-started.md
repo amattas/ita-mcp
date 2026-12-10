@@ -30,7 +30,7 @@ pip install -e ".[dev]"        # plus the test and lint toolchain
 }
 ```
 
-Add `"env": {"REDIS_URL": "redis://..."}` to cache Matrix responses (see [Configuration](configuration.md)).
+Add `"env": {"CACHE_BACKEND": "memory"}` to cache Matrix responses in the process, or `DATABASE_URL` for PostgreSQL (see [Configuration](configuration.md)).
 
 ### Streamable HTTP
 
@@ -72,7 +72,18 @@ pytest -q                 # coverage floor from pyproject.toml
 ruff check . && ruff format --check . && mypy && bandit -q -r src
 ```
 
-The suite uses recorded fixtures and an in-process `fakeredis`; it never contacts Matrix or a real Redis. Single-file runs fail the coverage floor; run the full suite, or add `--no-cov`. To check the live Matrix API by hand:
+The suite uses recorded fixtures and the memory cache backend; it never contacts Matrix or a real database. Single-file runs fail the coverage floor; run the full suite, or add `--no-cov`.
+
+The PostgreSQL cache tests run only when `TEST_DATABASE_URL` points at a scratch database (the tests delete every cache entry in it):
+
+```bash
+export PGTEST_PASSWORD="$(openssl rand -hex 24)"
+docker run -d --rm --name pgtest -e POSTGRES_PASSWORD="$PGTEST_PASSWORD" -p 127.0.0.1:55432:5432 postgres:18
+TEST_DATABASE_URL="postgresql://postgres:$PGTEST_PASSWORD@127.0.0.1:55432/postgres" pytest -q
+docker stop pgtest
+```
+
+To check the live Matrix API by hand:
 
 ```bash
 MATRIX_LIVE=1 python -m unittest tests.test_live_smoke
