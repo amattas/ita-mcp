@@ -48,13 +48,13 @@ browser = [
 # tests exercise the MCP server, so the dev extra pulls in the mcp extra.
 dev = [
     "itamx[mcp]",
-    "pytest==9.1.1",
+    "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.2",
-    "mypy==2.4.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
     "bandit==1.9.4",
     # tests/docs/test_publish_versioned_docs.py (canonical fleet copy) imports yaml
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
 ]
 
 [project.scripts]
@@ -69,7 +69,7 @@ Issues = "https://github.com/amattas/ita-mcp/issues"
 Upstream = "https://github.com/YogevKr/itamx"
 
 [build-system]
-requires = ["uv_build>=0.10.2,<0.11.0"]
+requires = ["uv_build>=0.10.2,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
