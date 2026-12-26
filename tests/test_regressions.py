@@ -73,6 +73,21 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(inputs["currency"], "ILS")
         self.assertEqual(inputs["salesCity"], "TLV")
 
+    def test_request_inputs_omit_fields_matrix_rejects(self) -> None:
+        # Matrix validates `inputs` strictly: since 2026-12 it answers
+        # "Unknown name "internalUser" at 'inputs': Cannot find field." to both
+        # /v1/search and /v1/summarize when the field is present.
+        slices = [Slice(origin="TLV", destination="SFO", date="2026-05-18")]
+        client = RecordingPostClient()
+        client.detail({"solutionSet": "set", "session": "s"}, "sol", slices)
+        bodies = {
+            "/v1/search": build_search_body(slices),
+            "/v1/summarize": client.body,
+        }
+        for path, body in bodies.items():
+            with self.subTest(path=path):
+                self.assertNotIn("internalUser", body["inputs"])
+
     def test_sort_maps_to_matrix_wire_value(self) -> None:
         # Matrix accepts only "default" and "duration"; any other value makes it
         # return an input error instead of solutions.

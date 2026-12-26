@@ -247,7 +247,6 @@ def build_search_body(
         "pax": (pax or PaxCount()).to_payload(),
         "slices": [s.to_payload() for s in slices],
         "firstDayOfWeek": "SUNDAY",
-        "internalUser": False,
         "sliceIndex": 0,
         "sorts": _wire_sort(sorts),
         # Matrix uses 'PREMIUM-COACH' (hyphen) on the wire even though every
@@ -457,7 +456,6 @@ class MatrixClient:
                 "pax": (pax or PaxCount()).to_payload(),
                 "slices": [s.to_payload() for s in slices],
                 "firstDayOfWeek": "SUNDAY",
-                "internalUser": False,
                 "sliceIndex": 0,
                 "sorts": _wire_sort(sorts),
                 "solution": f"{solution_set}/{solution_id}",
