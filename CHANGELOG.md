@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Fix every Matrix search and detail request failing with `Unknown name
+  "internalUser" at 'inputs': Cannot find field.`: Matrix removed the field from its
+  request schema, so `search_flights`, `search_dates`, `search_multi_city` and
+  `show_flight_details` returned `success: false`. The field is no longer sent.
+
 ## 0.4.0
 
 - **Breaking:** the Redis cache is replaced by the fleet PostgreSQL cache (the cache
