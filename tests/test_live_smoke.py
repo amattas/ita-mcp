@@ -1,12 +1,21 @@
 import datetime as dt
 import os
 import unittest
+from unittest import mock
 
 from src.services.matrix import MatrixClient, Slice
 
 
 @unittest.skipUnless(os.getenv("MATRIX_LIVE") == "1", "set MATRIX_LIVE=1 to hit Matrix")
 class LiveSmokeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # conftest's autouse fixture installs a fake MATRIX_API_KEY, which Matrix
+        # rejects ("API key not valid"); drop it so keyfetch resolves the real key.
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("MATRIX_API_KEY", None)
+
     def test_lookup_search_and_detail(self) -> None:
         depart_date = (dt.date.today() + dt.timedelta(days=90)).isoformat()
 
