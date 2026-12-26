@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - Fix every Matrix search and detail request failing with `Unknown name
   "internalUser" at 'inputs': Cannot find field.`: Matrix removed the field from its
